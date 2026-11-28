@@ -84,12 +84,15 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 **Verification criteria** (tests encode the §4.1/§4.2 tables, tolerance ±0.2 °C or ±1 min):
 - [ ] Steady state at θa = 30 °C: K = 0.8/1.0/1.3 → θh 88.2 / 108.0 / 142.0 °C, θo 68.7 / 82.0 / 105.4
 - [ ] Step 0.8 → 1.3 pu: crossings at 5 / 12 / 22 min, θh(120 min) = 138.1 °C
-- [ ] Overload 1.4 pu from 18:00 with the A3 ambient: 98/110/120/140 °C at 11/18/29/145 min
+- [ ] Overload 1.4 pu from 18:00 with the A3 ambient (conditions per §4.1): 98/110/120/140 °C at 12/19/30/146 min (±1 min; ±3 min for 140 °C) [revised 28 Nov, independent re-implementation]
+- [ ] Normal Nov day, twin: fans always on → peak θh 88.7 °C; with the 65/50 °C controller → 93.4 °C (±0.2), zero thermal alarms [revised 28 Nov, independent re-implementation]
+- [ ] Healthy residual ≤ 3.5 K steady across 40–150 MVA, and throughout an 8 h 0.8 → 1.4 pu step [revised 28 Nov, independent re-implementation]
 - [ ] Fan-failure residual (plant ONAN oil vs twin ONAF, 85 MVA, 18 °C): 7.1 K @15 min, 19.7 K @60 min (±0.3)
+- [ ] Fan failure: plant ONAN steady 127.05 °C, twin ONAN steady 124.59 °C (±0.3) [revised 28 Nov, independent re-implementation]
 - [ ] V(92/98/104/110/120/140) = 0.50/1/2/4/12.70/128
 - [ ] DP: L = 0, 20 %, 50 %, 100 % → 1000, 556, 333, 200
 - [ ] Derate @18 °C: 112.9 MVA normal, 76.7 MVA conservative (±0.5)
-- [ ] **Step-size invariance:** running 1 h at dt = 1 s vs dt = 60 s gives θh within 0.3 K (proves the Euler step is in correct units)
+- [ ] **Step-size invariance:** running 1 h at dt = 1 s vs dt = 60 s gives θh within 0.3 K (proves the Euler step is in correct units). Property test over the envelope (load step 0–1.5 pu, θa −10…45 °C, either stage): within 0.5 K [revised 28 Nov, independent re-implementation]
 - [ ] Mutation check passes (change τw or the 6 K constant → some test fails)
 
 ---
@@ -158,7 +161,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 
 **Verification criteria**
 - [ ] Determinism: two runs with seed 42 for 3 sim-days produce byte-identical frame streams (hash compare)
-- [ ] A normal 3-day run → peak θh ≈ 88.7 °C ± 2 (noise), with **zero alarms** once wired to the engine
+- [ ] A normal 3-day run → plant (measured) peak θh ≈ 95.5 °C ± 2 (noise, 65/50 °C fan controller), with **zero alarms** once wired to the engine [revised 28 Nov, independent re-implementation]
 - [ ] `THERMAL_FAULT` at **20 ppm/day**, ×3600, for 5 sim-days → the incremental Duval sequence visits **T1 → T2 → T3** in order
 - [ ] `ARCING` → first DGA sample after onset triggers `DGA.C2H2` and Duval D2
 - [ ] `COOLING_DEGRADATION` sev 1.0 at ~85 MVA → `COOL.RESIDUAL` alarm between 40 and 55 sim-min after onset

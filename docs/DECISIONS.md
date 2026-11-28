@@ -63,3 +63,14 @@ Dated entries: what was chosen, what was rejected, and why. Section references (
   | 5                  | never, within 5 days       |
 
   Below 15 ppm/day, T1 is never shown. That is realistic, because slow faults are found later, but it breaks the T1 → T2 → T3 demo. The README limitations state this. (§5, §4.4)
+
+## 28 Nov 2026: §4.1 thermal test values revised after independent re-implementation
+
+- **Chosen:** Five corrections to the §4.1 [✓ calc] table, each confirmed by two independent implementations (the P1 test-writing scratch model, and my own Python re-implementation):
+  1. **Overload 1.4 pu from 18:00:** 98/110/120/140 °C at **12/19/30/146 min** (was 11/18/29/145). Conditions stated: twin params, ONAF throughout, initial steady state at K(18:00) = 0.602 pu and θa = 21.95 °C, A3 ambient varying, dt = 60 s. Crossing = end of the first step with θh ≥ threshold (now a stated §4.1 convention). Tolerance ±1 min, except **±3 min at 140 °C**: that crossing is near-asymptotic and ill-conditioned (dt = 1 s gives 147.8 min).
+  2. **Healthy residual:** "≤ 3.1 K during a 0.8 → 1.4 pu step" replaced by "≤ 3.5 K throughout an 8 h 0.8 → 1.4 pu step (transient and steady)".
+  3. **Fan failure:** "steady 124.6" relabelled. Plant steady is **127.0 °C**; 124.6 °C is what the twin's ONAN model predicts.
+  4. **Normal Nov day:** twin with fans always on 88.7 °C; twin with the 65/50 °C controller **93.4 °C**; plant (measured) with the controller **95.5 °C**. P4 now asserts plant peak 95.5 ± 2 °C and zero alarms.
+  5. **Step-size invariance:** documented cases stay at ≤ 0.3 K; a property test over the operating envelope (load step 0–1.5 pu, θa −10…45 °C, either stage, 1 h) uses ≤ 0.5 K. Extreme 0 → 2.0 pu steps reach 0.63 K.
+- **Rejected:** Keeping the old values and widening tolerances to make them pass; keeping the 3.1 K step bound with an invented time window; testing 124.6 as a plant value.
+- **Why:** (1) The old overload times were consistent only with a start-of-step time stamp, which contradicts the step case (5/12/22). They passed at exactly the ±1 min edge, and the 140 °C value is not resolvable to ±1 min at all. (2) The 3.1 K bound had no window: the residual passes 3.1 K at ~411 min and settles at the 1.4 pu steady value of 3.17 K, which the 3.5 K steady bound already allows. The bound that matters is 2× margin to the 7 K `COOL.RESIDUAL` threshold. (3) The 124.6 figure was the twin's ONAN steady state, mislabelled as measured. (4) 88.7 °C assumed fans always on; the real twin and plant run the 65/50 °C controller, which turns fans off overnight and gives a hotter evening peak. (5) Explicit-Euler error grows with the size of the load step. A single 0.3 K bound over the whole envelope would fail on physics, not on a units bug; 0.63 K at the extreme is still well below the 2 K alarm deadband. (§4.1, P1, P4)

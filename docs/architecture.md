@@ -235,14 +235,18 @@ Explicit Euler, dt ≤ 60 s.  Initialise at steady state for the first sample.
 
 **Numbers that become unit tests** (twin parameters, ONAF, θa = 30 °C unless noted) [✓ calc]:
 
+**Test conventions [revised 28 Nov, independent re-implementation]:** physics step dt = 60 s; every run starts from the steady state at its initial conditions; a **crossing time** is the end time of the first step at which θh ≥ threshold. **Independent cross-check:** `tools/verify_thermal.py` (pure-stdlib Python, written separately from the TS implementation) reproduces every value in this table. The §4.2 V and DP values and the §4.3 derate figures were also cross-checked independently (28 Nov). Run it with `python3 tools/verify_thermal.py`.
+
 | Case | Expected |
 |---|---|
 | Steady K = 0.8 / 1.0 / 1.3 | θo 68.7 / 82.0 / 105.4 °C, θh 88.2 / 108.0 / 142.0 °C |
 | Step 0.8 → 1.3 pu, 120 min | θh crosses 98 °C at 5 min, 110 at 12, 120 at 22. Ends at 138.1 °C (θo 98.1) |
-| Normal Nov day (load profile §5, A3) | Peak θh 88.7 °C → **zero thermal alarms** |
-| Overload 1.40 pu from 18:00 (A3 ambient) | 98 °C @ 11 min, 110 @ 18, 120 @ 29, 140 @ 145 min |
-| Plant-vs-twin residual, healthy | ≤ 3.5 K steady across 40–150 MVA. ≤ 3.1 K during a 0.8→1.4 pu step |
-| Fan failure at 85 MVA, 18 °C | Residual 7.1 K @ 15 min, 19.7 @ 60, 40.6 @ 240. Measured θh 121.5 °C @ 4 h (steady 124.6) |
+| Normal Nov day (load profile §5, A3) [revised 28 Nov, independent re-implementation] | Peak θh: twin, fans always on **88.7 °C**; twin with the 65/50 °C fan controller **93.4 °C**; plant (measured, noise-free) with the controller **95.5 °C** → **zero thermal alarms** in all three |
+| Overload 1.40 pu from 18:00 (A3 ambient) [revised 28 Nov, independent re-implementation] | 98 °C @ **12** min, 110 @ **19**, 120 @ **30**, 140 @ **146** min. Conditions: twin params, ONAF throughout, initial steady state at K(18:00) = 0.602 pu and θa = 21.95 °C, A3 ambient varying during the run, dt = 60 s. Tolerance ±1 min for 98/110/120; **±3 min for 140 °C**: the crossing is near-asymptotic and ill-conditioned (dt = 1 s gives 147.8 min) |
+| Plant-vs-twin residual, healthy [revised 28 Nov, independent re-implementation] | ≤ 3.5 K steady across 40–150 MVA. **≤ 3.5 K throughout an 8 h 0.8→1.4 pu step (transient and steady)**, which keeps 2× margin to the 7 K `COOL.RESIDUAL` threshold |
+| Fan failure at 85 MVA, 18 °C [revised 28 Nov, independent re-implementation] | Residual 7.1 K @ 15 min, 19.7 @ 60, 40.6 @ 240. Measured θh 121.5 °C @ 4 h. **Plant steady 127.0 °C** (twin ONAN model predicts 124.6) |
+
+**Step-size invariance [revised 28 Nov, independent re-implementation]:** 1 h at dt = 1 s vs dt = 60 s agrees within 0.3 K on the documented cases above, and within 0.5 K across the operating envelope (load step 0–1.5 pu, θa −10…45 °C, either stage). Extreme 0 → 2.0 pu steps reach 0.63 K: explicit-Euler error grows with step size, but stays well below any alarm deadband (2 K).
 
 ### 4.2 Ageing, loss of life, remaining life, DP
 
