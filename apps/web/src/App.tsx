@@ -1,60 +1,78 @@
-/** TX-01 operator view (architecture §9.4): top bar, Band 1, Band 2, Band 3 slot (P7). */
-import { useEffect, useState } from 'react';
+/** TX-01 operator view (architecture §9.4): top bar, playback banner, Band 1, Band 2, Band 3, drawer. */
+import { useEffect, useRef, useState } from 'react';
+import { Drawer } from './components/Drawer.js';
+import { PlaybackBanner, PlaybackScrubber } from './components/Playback.js';
 import { TopBar } from './components/TopBar.js';
+import { keyAction } from './keymap.js';
+import { AlarmTable } from './panels/AlarmTable.js';
 import { DuvalPanel } from './panels/DuvalPanel.js';
 import { HealthPanel } from './panels/HealthPanel.js';
 import { HotSpotChart } from './panels/HotSpotChart.js';
 import { KpiTiles } from './panels/KpiTiles.js';
 import { PdPanel } from './panels/PdPanel.js';
 import { Schematic } from './panels/Schematic.js';
+import { playback } from './playback.js';
 import { useTwin } from './store.js';
 import { useLive } from './useLive.js';
-
-function AlarmSlot() {
-  const count = useTwin((s) => Object.keys(s.data.alarms).length);
-  return (
-    <section id="band3" className="panel" aria-labelledby="alarms-title" tabIndex={-1}>
-      <h2 className="panel-title" id="alarms-title">
-        <span>Alarms</span>
-        <span className="caption">{count} open</span>
-      </h2>
-      <p className="empty">Alarm table (Active | History, ack, explanations) arrives in P7.</p>
-    </section>
-  );
-}
 
 export function App() {
   useLive();
   const mode = useTwin((s) => s.data.mode);
-  const dispatch = useTwin((s) => s.dispatch);
   const [drawer, setDrawer] = useState(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  const drawerRef = useRef(drawer);
+  drawerRef.current = drawer;
+
+  const closeDrawer = () => {
+    setDrawer(false);
+    // A2: focus returns to the "Simulator controls" button.
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+
+  useEffect(() => {
+    if (drawer) heading.current?.focus();
+  }, [drawer]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawer(false);
-      if ((e.key === 'l' || e.key === 'L') && !(e.target instanceof HTMLInputElement))
-        dispatch({ type: 'mode', mode: 'live' });
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      const { popover, setPopover, data } = useTwin.getState();
+      const act = keyAction(
+        {
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          altKey: e.altKey,
+          target:
+            t === null
+              ? null
+              : {
+                  tagName: t.tagName,
+                  type: t instanceof HTMLInputElement ? t.type : undefined,
+                  isContentEditable: t.isContentEditable,
+                },
+        },
+        { popoverOpen: popover !== null, drawerOpen: drawerRef.current, mode: data.mode },
+      );
+      if (act === 'closePopover') setPopover(null);
+      else if (act === 'closeDrawer') closeDrawer();
+      else if (act === 'returnLive') playback.exit();
+      if (act !== null) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dispatch]);
+  }, []);
 
   return (
     <>
-      <TopBar drawerOpen={drawer} onToggleDrawer={() => setDrawer(!drawer)} />
-      {mode === 'playback' && (
-        <div className="playback-banner" role="status">
-          PLAYBACK MODE — scrubber and reconstructed state arrive in P7
-          <button
-            type="button"
-            className="btn"
-            onClick={() => dispatch({ type: 'mode', mode: 'live' })}
-          >
-            Return to Live
-          </button>
-        </div>
-      )}
-      <main className="page">
+      <TopBar
+        drawerOpen={drawer}
+        onToggleDrawer={() => (drawer ? closeDrawer() : setDrawer(true))}
+        drawerButtonRef={opener}
+      />
+      {mode === 'playback' && <PlaybackBanner />}
+      <main className={`page${drawer ? ' with-drawer' : ''}`}>
         <div className="band band1">
           <HealthPanel />
           <Schematic />
@@ -65,28 +83,12 @@ export function App() {
           <DuvalPanel />
           <PdPanel />
         </div>
-        <div className="band">
-          <AlarmSlot />
+        <div className="band band3">
+          <AlarmTable />
+          {mode === 'playback' && <PlaybackScrubber />}
         </div>
       </main>
-      {drawer && (
-        <aside className="drawer" aria-label="Simulator controls">
-          <header>
-            <strong>Simulation — not part of operator view</strong>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setDrawer(false)}
-              aria-label="Close simulator controls"
-            >
-              ✕
-            </button>
-          </header>
-          <div className="body muted">
-            Scenario cards, chaos toggles and ingest counters arrive in P7.
-          </div>
-        </aside>
-      )}
+      {drawer && <Drawer ref={heading} onClose={closeDrawer} />}
     </>
   );
 }

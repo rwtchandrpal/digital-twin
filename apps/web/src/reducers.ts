@@ -5,6 +5,13 @@
  *  tick     → updates live values and appends one ring point (evicting beyond `ringSize`)
  *  alarm    → upsert by id; NORMAL removes; unack = ACTIVE_UNACK + RTN_UNACK
  *  resync   → clears ring, live state, alarms, live DGA; bumps historyEpoch (panels refetch)
+ *
+ * P7 (DECISIONS 28 Nov "P7 spec decisions" 1, 2, 3, 4):
+ *  ack*      → optimistic ack: apply, confirm (POST body only while still pending, so a later
+ *              SSE event is never overwritten), 409 notice + refetched row, 500 rollback
+ *  mode      → playback keeps the live store updating underneath; entering or leaving resets the
+ *              banner counter (liveNew); leaving drops the reconstructed state
+ *  playback* → requested `at` and the reconstructed state (GET /playback/state)
  */
 import type {
   AgeingJson,
@@ -20,8 +27,10 @@ import type {
   PdJson,
   ScenarioJson,
   StateJson,
+  PlaybackStateJson,
   TickJson,
 } from './types.js';
+import { countsAsNew } from './banner.js';
 
 export interface RingPoint {
   t: number;
@@ -60,6 +69,16 @@ export interface StoreData {
   scenarios: ScenarioJson[];
   /** Bumped on resync: panels refetch their history when it changes. */
   historyEpoch: number;
+  /** Optimistic acks in flight: id → the instance before the ack (for rollback). */
+  ackPending: Record<number, AlarmJson>;
+  /** Per-row ack notice (409 / error text). */
+  ackNotice: Record<number, string>;
+  /** Playback banner counter: new live alarms (raises + escalations) since entering playback. */
+  liveNew: { count: number; resynced: boolean; seen: Record<number, true> };
+  /** Requested playback time and the reconstructed state last applied. */
+  playback: { at: number | null; state: PlaybackStateJson | null };
+  /** Bumped on live alarm / scenario / action events: the scrubber refetches GET /events. */
+  eventsEpoch: number;
 }
 
 export type Action =
@@ -72,7 +91,17 @@ export type Action =
   | { type: 'scenarios'; data: ScenarioJson[] }
   | { type: 'resync' }
   | { type: 'conn'; conn: ConnState }
-  | { type: 'mode'; mode: 'live' | 'playback' };
+  | { type: 'mode'; mode: 'live' | 'playback' }
+  | { type: 'ackStart'; id: number }
+  | { type: 'ackOk'; data: AlarmJson }
+  | { type: 'ackConflict'; id: number }
+  | { type: 'ackRefetched'; id: number; list: AlarmJson[] }
+  | { type: 'ackFailed'; id: number; message: string }
+  | { type: 'playbackAt'; at: number }
+  | { type: 'playbackState'; data: PlaybackStateJson }
+  | { type: 'eventsChanged' };
+
+export const ACK_CONFLICT_NOTICE = 'Already acknowledged or closed';
 
 /** Live DGA points kept between refetches (a week of hourly samples is 168). */
 const DGA_LIVE_MAX = 1000;
@@ -91,12 +120,29 @@ export function initialState(ringSize: number): StoreData {
     dgaLive: [],
     scenarios: [],
     historyEpoch: 0,
+    ackPending: {},
+    ackNotice: {},
+    liveNew: { count: 0, resynced: false, seen: {} },
+    playback: { at: null, state: null },
+    eventsEpoch: 0,
   };
 }
 
 const isUnack = (a: AlarmJson): boolean => a.state === 'ACTIVE_UNACK' || a.state === 'RTN_UNACK';
 const countUnack = (m: Record<number, AlarmJson>): number =>
   Object.values(m).filter(isUnack).length;
+
+const omit = <T>(m: Record<number, T>, id: number): Record<number, T> =>
+  Object.fromEntries(Object.entries(m).filter(([k]) => Number(k) !== id)) as Record<number, T>;
+
+/** Upsert one server instance; NORMAL removes it. */
+function upsert(m: Record<number, AlarmJson>, a: AlarmJson): Record<number, AlarmJson> {
+  return a.state === 'NORMAL' ? omit(m, a.id) : { ...m, [a.id]: a };
+}
+
+function withAlarms(s: StoreData, alarms: Record<number, AlarmJson>): StoreData {
+  return { ...s, alarms, unack: countUnack(alarms) };
+}
 
 function ringPoint(t: TickJson): RingPoint {
   const hs = t.latest?.hotspot_fo_c ?? null;
@@ -159,12 +205,23 @@ export function reduce(s: StoreData, a: Action): StoreData {
       };
     }
     case 'alarm': {
-      const id = a.data.id;
-      const alarms =
-        a.data.state === 'NORMAL'
-          ? Object.fromEntries(Object.entries(s.alarms).filter(([k]) => Number(k) !== id))
-          : { ...s.alarms, [id]: a.data };
-      return { ...s, alarms, unack: countUnack(alarms) };
+      const prev = s.alarms[a.data.id];
+      let liveNew = s.liveNew;
+      if (s.mode === 'playback') {
+        const counts = countsAsNew(prev, s.liveNew.seen[a.data.id] === true, a.data);
+        liveNew = {
+          ...liveNew,
+          count: liveNew.count + (counts ? 1 : 0),
+          seen: { ...liveNew.seen, [a.data.id]: true },
+        };
+      }
+      // An SSE event is the server's truth: it confirms any optimistic ack in flight.
+      return {
+        ...withAlarms(s, upsert(s.alarms, a.data)),
+        ackPending: omit(s.ackPending, a.data.id),
+        liveNew,
+        eventsEpoch: s.eventsEpoch + 1,
+      };
     }
     case 'health':
       return {
@@ -202,10 +259,68 @@ export function reduce(s: StoreData, a: Action): StoreData {
         dgaLive: [],
         scenarios: [],
         historyEpoch: s.historyEpoch + 1,
+        ackPending: {},
+        liveNew: s.mode === 'playback' ? { ...s.liveNew, resynced: true } : s.liveNew,
       };
     case 'conn':
       return { ...s, conn: a.conn };
-    case 'mode':
-      return { ...s, mode: a.mode };
+    case 'mode': {
+      if (a.mode === s.mode) return s;
+      const seen: Record<number, true> = {};
+      for (const id of Object.keys(s.alarms)) seen[Number(id)] = true;
+      return {
+        ...s,
+        mode: a.mode,
+        liveNew: { count: 0, resynced: false, seen },
+        playback: { at: null, state: null },
+      };
+    }
+    case 'ackStart': {
+      const cur = s.alarms[a.id];
+      if (cur === undefined || !isUnack(cur) || s.ackPending[a.id] !== undefined) return s;
+      const next =
+        cur.state === 'RTN_UNACK'
+          ? omit(s.alarms, a.id)
+          : { ...s.alarms, [a.id]: { ...cur, state: 'ACTIVE_ACK' as const, ackedBy: 'operator' } };
+      return {
+        ...withAlarms(s, next),
+        ackPending: { ...s.ackPending, [a.id]: cur },
+        ackNotice: omit(s.ackNotice, a.id),
+      };
+    }
+    case 'ackOk': {
+      // Only while still pending: after the SSE event the POST body may be older than the store.
+      if (s.ackPending[a.data.id] === undefined) return s;
+      return {
+        ...withAlarms(s, upsert(s.alarms, a.data)),
+        ackPending: omit(s.ackPending, a.data.id),
+      };
+    }
+    case 'ackConflict':
+      return {
+        ...s,
+        ackPending: omit(s.ackPending, a.id),
+        ackNotice: { ...s.ackNotice, [a.id]: ACK_CONFLICT_NOTICE },
+      };
+    case 'ackRefetched': {
+      const row = a.list.find((x) => x.id === a.id);
+      return withAlarms(s, row === undefined ? omit(s.alarms, a.id) : upsert(s.alarms, row));
+    }
+    case 'ackFailed': {
+      const prev = s.ackPending[a.id];
+      const base = { ...s, ackNotice: { ...s.ackNotice, [a.id]: a.message } };
+      if (prev === undefined) return base;
+      return {
+        ...withAlarms(base, { ...s.alarms, [a.id]: prev }),
+        ackPending: omit(s.ackPending, a.id),
+      };
+    }
+    case 'eventsChanged':
+      return { ...s, eventsEpoch: s.eventsEpoch + 1 };
+    case 'playbackAt':
+      return { ...s, playback: { ...s.playback, at: a.at } };
+    case 'playbackState':
+      if (s.mode !== 'playback') return s;
+      return { ...s, playback: { ...s.playback, state: a.data } };
   }
 }

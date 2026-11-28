@@ -231,18 +231,16 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 ## P7 — Alarm table, playback, simulator drawer (1.0 h)
 
 **Checklist**
-- [ ] Alarm table (§9.5): Active/History tabs, sort order, severity badge (icon + text), UNACK bold, expand row → evidence/codes/recommendation, Ack button (optimistic, rolled back on 409/500), `backfilled` tag, recommendation action with a confirm popover
-- [ ] Playback: toggle, banner `PLAYBACK MODE — Viewing <ts> | n new live events | Return to Live`, scrubber with range presets and markers from `/events`, debounced `/playback/state?at=`, play ▶ at 1 h/s, chart cursor. `L` key returns to Live
-- [ ] Simulator drawer: scenario cards (inject/clear, severity), chaos toggles + outage button (the outage demo must run at ×60: at ×3600 a 20-min outage never goes stale), live ingest counters, control actions, speed duplicate. Labelled "Simulation — not part of operator view"
+- [x] Alarm table (§9.5): Active/History tabs, sort order, severity badge (icon + text), UNACK bold, expand row → evidence/codes/recommendation, Ack button (optimistic; rolled back on 500, a 409 refetches the row instead [revised 28 Nov, P7 decision 1]), `backfilled` tag, recommendation action with a confirm popover
+- [x] Playback: toggle, banner `PLAYBACK MODE — Viewing <ts> | n new live alarms | Return to Live` [revised 28 Nov, P7 decision 2: counts alarm raises + escalations], scrubber with range presets and markers from `/events`, debounced `/playback/state?at=`, play ▶ at 1 h/s, chart cursor. `L` key returns to Live
+- [x] Simulator drawer: scenario cards (inject/clear, severity), chaos toggles + outage button (the outage demo must run at ×60: at ×3600 a 20-min outage never goes stale), live ingest counters, control actions, speed duplicate. Labelled "Simulation — not part of operator view"
 
 **Verification criteria**
-- [ ] Ack flow end to end: UNACK → ACK reflected in the table, the badge count and `alarm_events` (`GET /events`)
-- [ ] Scrub to day −21 at 19:30 → banner shows that timestamp, the hot-spot panel shows ~120+ °C, the alarm table shows the alarms active **at that time**, and the HI gauge shows that snapshot. Return to Live restores live values within 1 s
-- [ ] While in playback, inject an alarm via the API → the banner counter increments, the playback view does not change
-- [ ] Chaos on (dup + reorder + late) for 2 min → the counters increase, the charts show no duplicated points, no extra alarms
+- [ ] Ack flow end to end: UNACK → ACK reflected in the table, the badge count and `alarm_events` (`GET /events`). _API part scripted 28 Nov: POST 200 → ACTIVE_ACK, `/state` unack 2 → 1, SSE `alarm` ACTIVE_ACK, `/events` operator row, retry → 409; table and badge need the browser check_
+- [ ] Scrub to day −21 at 19:30 → banner shows that timestamp, the hot-spot panel shows ~120+ °C, the alarm table shows the alarms active **at that time**, and the HI gauge shows that snapshot. Return to Live restores live values within 1 s. _API part scripted 28 Nov: `/playback/state` 15-min avg 141.8 °C (max 143.3), THERM.HS critical + LOAD.OVER alarm active, HI 30.0 Very Poor; display and the 1 s return need the browser check_
+- [x] While in playback, inject an alarm via the API → the banner counter increments, the playback view does not change. _Scripted 28 Nov with the real reducer on the live SSE stream: OVERLOAD 1.5 pu → 10 live alarm events, counter 9 (the RTN not counted), `selectView` byte-identical before and after_
+- [x] Chaos on (dup + reorder + late) for 2 min → the counters increase, the charts show no duplicated points, no extra alarms. _Scripted 28 Nov at ×60: duplicates +1, reordered +3, late +1, gaps +1; 0 duplicate raw ts, `/telemetry` strictly increasing, 0 alarms raised, the late row stored with `UNSCORED`_
 - [ ] Keyboard-only run-through: open the drawer, inject a scenario, ack an alarm, toggle playback
-
----
 
 ## P8 — Docker, deploy, CI (0.5 h)
 

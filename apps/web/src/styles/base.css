@@ -426,3 +426,214 @@ svg text {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* ---------------------------------------------------------------- P7: alarm table (§9.5) */
+table.alarms {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+table.alarms th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 6px;
+}
+table.alarms td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px;
+  vertical-align: top;
+}
+table.alarms td.num {
+  white-space: nowrap;
+}
+.alarm-row > td:first-child {
+  border-left: 3px solid var(--border-strong);
+}
+.alarm-row.sev-warn > td:first-child {
+  border-left-color: var(--warn);
+}
+.alarm-row.sev-crit > td:first-child {
+  border-left-color: var(--crit);
+}
+.alarm-row.sev-off > td:first-child {
+  border-left-color: var(--offline);
+}
+.alarm-row.unack td {
+  font-weight: 600;
+}
+.state-unack {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+/* ISA-18.2: unacknowledged is distinct (bold + dot), never blinking. */
+.dot-static {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  display: inline-block;
+}
+.alarm-detail td {
+  background: var(--bg-subtle);
+  font-weight: 400;
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.detail-grid ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.detail-grid p {
+  margin: 4px 0;
+}
+td.expl {
+  font-weight: 400;
+}
+.popover-anchor {
+  position: relative;
+  display: inline-block;
+}
+.popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  width: 320px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+.popover p {
+  margin: 0 0 var(--space-2);
+}
+
+/* ---------------------------------------------------------------- P7: playback scrubber */
+.scrubber {
+  margin-top: var(--space-2);
+}
+.scrub-track {
+  position: relative;
+  margin-top: var(--space-3);
+}
+.scrub-markers {
+  position: relative;
+  height: 18px;
+  margin: 0 8px;
+}
+.marker {
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 16px;
+  margin-left: -5px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 16px;
+}
+.marker.m-alarm,
+.marker.m-action {
+  width: 4px;
+  margin-left: -2px;
+}
+.marker.t-crit {
+  background: var(--crit);
+}
+.marker.t-warn {
+  background: var(--warn);
+}
+.marker.t-off {
+  background: var(--offline);
+}
+.marker.m-scenario {
+  background: none;
+  color: var(--offline);
+}
+.marker.t-action {
+  background: var(--action);
+}
+.scrub-input {
+  width: 100%;
+  accent-color: var(--action);
+}
+
+/* ---------------------------------------------------------------- P7: simulator drawer */
+.drawer {
+  overflow-y: auto;
+}
+.drawer header h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+}
+.drawer h3 {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin: var(--space-4) 0 var(--space-2);
+}
+.drawer .card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.field input,
+.field-inline input,
+.scrubber input[type='datetime-local'] {
+  font: inherit;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  width: 8em;
+}
+.scrubber input[type='datetime-local'] {
+  width: auto;
+}
+.field-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+.stats dd {
+  margin: 0;
+  font-size: 16px;
+}
+/* Neutral on purpose: a demo hint, not an asset status (colour by exception, §9.1). */
+.warn-note {
+  color: var(--text-primary);
+  border-left: 2px solid var(--border-strong);
+  padding: 2px 6px;
+}
+.chart-sm-empty {
+  min-height: 160px;
+}
+@media (min-width: 1280px) {
+  .page.with-drawer {
+    margin-right: 400px;
+  }
+}

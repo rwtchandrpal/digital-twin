@@ -18,7 +18,7 @@ import {
   NBSP,
 } from '../format.js';
 import { kpiLoadState, regionStates, type RegionState } from '../schematic.js';
-import { alarmList, timeZoneOf, useTwin } from '../store.js';
+import { timeZoneOf, useTwin, useView } from '../store.js';
 import { SrcBadge, StaleNote, Tag } from '../components/common.js';
 
 function split(s: string): { v: string; u: string } {
@@ -59,18 +59,20 @@ function Tile({
 
 export function KpiTiles() {
   const asset = useTwin((s) => s.asset);
-  const live = useTwin((s) => s.data.live);
+  // Live or reconstructed (playback) values, never mixed (view.ts).
+  const live = useView();
   const conn = useTwin((s) => s.data.conn);
-  const alarms = useTwin((s) => s.data.alarms);
-  const list = alarmList(alarms);
+  const list = live.alarms;
   const tz = timeZoneOf(asset);
+  const playback = live.source === 'playback';
   const comms = list.find(
     (a) => a.ruleId.startsWith('COMMS.STALE') && a.state !== 'NORMAL' && a.state !== 'RTN_UNACK',
   );
-  const stale = conn !== 'live' || comms !== undefined;
-  const staleSince = conn !== 'live' ? (live?.simTs ?? null) : (comms?.raisedAt ?? null);
+  // In playback a COMMS.STALE active at `at` still greys the values (they were stale then).
+  const stale = (!playback && conn !== 'live') || comms !== undefined;
+  const staleSince = !playback && conn !== 'live' ? live.endMs : (comms?.raisedAt ?? null);
 
-  if (asset === null || live === null)
+  if (asset === null || live.loading)
     return (
       <section className="panel" aria-label="Key values">
         <div className="kpis">
@@ -85,6 +87,7 @@ export function KpiTiles() {
   const baseMva = cfg.assumptions.puBaseMva;
   const lvKv = cfg.assumptions.nameplate.lvKv;
   const loadPu = live.latest?.load_pu ?? null;
+  const max = live.latestMax;
   const mva = loadPu === null ? null : loadPu * baseMva;
   const rs = regionStates(list, null);
   const foBad = rs.foProbe !== null;
@@ -105,6 +108,7 @@ export function KpiTiles() {
             <>
               {fmtMva(mva)} · {fmtLvCurrent(mva, lvKv)} @ {lvKv}
               {NBSP}kV (nom)
+              {max?.load_pu !== undefined && <> · 15-min max {fmtPu(max.load_pu)}</>}
             </>
           }
         />
@@ -114,16 +118,27 @@ export function KpiTiles() {
           state={hsState}
           stale={stale}
           tags={
-            foBad ? (
-              <Tag title="FO probe faulted: IEC 60076-7 model value shown">model</Tag>
-            ) : (
-              <span className="caption">FO</span>
-            )
+            <>
+              {foBad ? (
+                <Tag title="FO probe faulted: IEC 60076-7 model value shown">model</Tag>
+              ) : (
+                <span className="caption">FO</span>
+              )}
+              {live.resolution === '15m' && (
+                <Tag title="Before the raw horizon: 15-min rollup average">15-min avg</Tag>
+              )}
+            </>
           }
           sub={
-            <>
-              model {fmtTemp(live.model?.hotspot_c)} · {fmtV(ag?.v)}
-            </>
+            max?.hotspot_fo_c !== undefined && !foBad ? (
+              <>
+                15-min max {fmtTemp(max.hotspot_fo_c)} · {fmtV(ag?.v)}
+              </>
+            ) : (
+              <>
+                model {fmtTemp(live.model?.hotspot_c)} · {fmtV(ag?.v)}
+              </>
+            )
           }
         />
         <Tile
@@ -132,9 +147,13 @@ export function KpiTiles() {
           stale={stale}
           tags={<SrcBadge src={asset.sources['ageing.normalLifeH']} />}
           sub={
-            <>
-              +{fmtHours(ag?.eq24h_h)}/24{NBSP}h equivalent
-            </>
+            playback ? (
+              <span className="caption">24 h equivalent: not available in playback</span>
+            ) : (
+              <>
+                +{fmtHours(ag?.eq24h_h)}/24{NBSP}h equivalent
+              </>
+            )
           }
         />
         <Tile

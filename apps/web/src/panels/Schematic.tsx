@@ -6,7 +6,7 @@
  */
 import { fmtPc, fmtTemp } from '../format.js';
 import { regionStates, statusToken, type RegionState } from '../schematic.js';
-import { alarmList, useTwin } from '../store.js';
+import { useView } from '../store.js';
 
 const SW = 1.5;
 const tintFill = (s: RegionState): string =>
@@ -20,12 +20,12 @@ const tintFill = (s: RegionState): string =>
 const strokeW = (s: RegionState): number => (s === null ? SW : 2.5);
 
 export function Schematic() {
-  const alarms = useTwin((s) => s.data.alarms);
-  const live = useTwin((s) => s.data.live);
-  const lastDga = useTwin((s) => s.data.lastDga);
-  const rs = regionStates(alarmList(alarms), lastDga?.zone ?? null);
-  const ch = live?.latest ?? null;
-  const fanOn = ch?.fan_cmd === 1;
+  // Live or reconstructed (playback) state, never mixed (view.ts).
+  const live = useView();
+  const lastDga = live.lastDga;
+  const rs = regionStates(live.alarms, lastDga?.zone ?? null);
+  const ch = live.latest;
+  const fanOn = live.fanOn === true;
   const dash = '5 4';
 
   const sev = (s: RegionState): string => (s === null ? 'normal' : s);
@@ -83,7 +83,7 @@ export function Schematic() {
         {/* tank / oil */}
         <g>
           <title>
-            {`Tank / oil (${sev(rs.oilTank)}) · top oil ${fmtTemp(ch?.top_oil_c)} (model ${fmtTemp(live?.model?.top_oil_c)}) · DGA status ${lastDga?.status ?? '—'}`}
+            {`Tank / oil (${sev(rs.oilTank)}) · top oil ${fmtTemp(ch?.top_oil_c)} (model ${fmtTemp(live.model?.top_oil_c)}) · DGA status ${lastDga?.status ?? '—'}`}
           </title>
           <rect
             x="40"
@@ -102,7 +102,7 @@ export function Schematic() {
         {/* windings */}
         <g>
           <title>
-            {`Windings (${sev(rs.windings)}) · hot spot FO ${fmtTemp(ch?.hotspot_fo_c)} · model ${fmtTemp(live?.model?.hotspot_c)} · residual ${live?.model?.residual_k?.toFixed(1) ?? '—'} K`}
+            {`Windings (${sev(rs.windings)}) · hot spot FO ${fmtTemp(ch?.hotspot_fo_c)} · model ${fmtTemp(live.model?.hotspot_c)} · residual ${live.model?.residual_k?.toFixed(1) ?? '—'} K`}
           </title>
           {[85, 185].map((x) => (
             <g key={x}>
@@ -150,7 +150,7 @@ export function Schematic() {
         </g>
         {/* PD sensor */}
         <g>
-          <title>{`PD sensor (${sev(rs.pdMarker)}) · ${fmtPc(ch?.pd_max_pc)} per-minute max · ρ ${live?.pd?.rho?.toFixed(2) ?? '—'}`}</title>
+          <title>{`PD sensor (${sev(rs.pdMarker)}) · ${fmtPc(ch?.pd_max_pc)} per-minute max · ρ ${live.pd?.rho?.toFixed(2) ?? '—'}`}</title>
           <path
             d="M 268 140 l 10 10 l -10 10 l -10 -10 z"
             fill={rs.pdMarker === null ? 'var(--bg-surface)' : statusToken(rs.pdMarker)}
@@ -163,7 +163,7 @@ export function Schematic() {
         </g>
         {/* radiators + fans */}
         <g>
-          <title>{`Radiators + fans (${sev(rs.radiators)}) · fans ${fanOn ? 'ON' : 'OFF'} · residual ${live?.model?.residual_k?.toFixed(1) ?? '—'} K`}</title>
+          <title>{`Radiators + fans (${sev(rs.radiators)}) · fans ${live.fanOn === null ? 'n/a' : fanOn ? 'ON' : 'OFF'} · residual ${live.model?.residual_k?.toFixed(1) ?? '—'} K`}</title>
           <line x1="290" y1="90" x2="320" y2="90" stroke="var(--border-strong)" strokeWidth={SW} />
           <line
             x1="290"
@@ -199,7 +199,14 @@ export function Schematic() {
             strokeWidth={SW}
           />
           <text x="368" y="240" fontSize="10" fill="var(--text-secondary)">
-            fans {ch === null ? '—' : fanOn ? 'ON' : 'OFF'}
+            fans{' '}
+            {live.fanOn === null
+              ? live.source === 'playback'
+                ? 'n/a'
+                : '—'
+              : fanOn
+                ? 'ON'
+                : 'OFF'}
           </text>
           <text x="351" y="74" fontSize="10" textAnchor="middle" fill="var(--text-muted)">
             radiators

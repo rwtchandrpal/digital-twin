@@ -1,9 +1,12 @@
 /**
  * Top bar (architecture §9.4/§9.5): asset header, live indicator, SIM clock, speed segmented
- * control (POST /sim/clock), pause, playback toggle (P7 placeholder), unack badge
- * (aria-live polite, scrolls to Band 3) and the simulator-drawer button.
+ * control (POST /sim/clock), pause, playback toggle, unack badge (scrolls to Band 3; the
+ * aria-live region is the active-alarm count in Band 3, §9.6 / P7 decision 13) and the
+ * simulator-drawer button. Indicator (P7 A3): RECONNECTING wins over PLAYBACK, which wins over
+ * LIVE.
  */
-import { useState } from 'react';
+import { useState, type MutableRefObject } from 'react';
+import { playback } from '../playback.js';
 import { postClock } from '../api.js';
 import { fmtSimTs } from '../format.js';
 import { timeZoneOf, useTwin } from '../store.js';
@@ -11,6 +14,13 @@ import { timeZoneOf, useTwin } from '../store.js';
 function LiveIndicator() {
   const conn = useTwin((s) => s.data.conn);
   const mode = useTwin((s) => s.data.mode);
+  if (conn !== 'live')
+    return (
+      <span className="live-ind" style={{ color: 'var(--off-fg)' }}>
+        <span className="dot" style={{ background: 'var(--offline)' }} aria-hidden="true" />
+        {conn === 'connecting' ? 'CONNECTING' : 'RECONNECTING'}
+      </span>
+    );
   if (mode === 'playback')
     return (
       <span className="live-ind">
@@ -18,17 +28,10 @@ function LiveIndicator() {
         PLAYBACK
       </span>
     );
-  if (conn === 'live')
-    return (
-      <span className="live-ind">
-        <span className="dot pulse" style={{ background: 'var(--ok)' }} aria-hidden="true" />
-        LIVE
-      </span>
-    );
   return (
-    <span className="live-ind" style={{ color: 'var(--off-fg)' }}>
-      <span className="dot" style={{ background: 'var(--offline)' }} aria-hidden="true" />
-      {conn === 'connecting' ? 'CONNECTING' : 'RECONNECTING'}
+    <span className="live-ind">
+      <span className="dot pulse" style={{ background: 'var(--ok)' }} aria-hidden="true" />
+      LIVE
     </span>
   );
 }
@@ -36,9 +39,11 @@ function LiveIndicator() {
 export function TopBar({
   onToggleDrawer,
   drawerOpen,
+  drawerButtonRef,
 }: {
   onToggleDrawer: () => void;
   drawerOpen: boolean;
+  drawerButtonRef: MutableRefObject<HTMLButtonElement | null>;
 }) {
   const asset = useTwin((s) => s.asset);
   const live = useTwin((s) => s.data.live);
@@ -98,9 +103,8 @@ export function TopBar({
           type="button"
           className="btn"
           aria-pressed={mode === 'playback'}
-          onClick={() =>
-            dispatch({ type: 'mode', mode: mode === 'playback' ? 'live' : 'playback' })
-          }
+          disabled={live === null}
+          onClick={() => (mode === 'playback' ? playback.exit() : playback.enter())}
         >
           Playback ⇄
         </button>
@@ -110,9 +114,15 @@ export function TopBar({
           onClick={() => document.getElementById('band3')?.scrollIntoView({ behavior: 'auto' })}
           aria-label={`${unack} unacknowledged alarms, go to alarms`}
         >
-          <span aria-live="polite">⚑ {unack} unack</span>
+          <span>⚑ {unack} unack</span>
         </button>
-        <button type="button" className="btn" aria-expanded={drawerOpen} onClick={onToggleDrawer}>
+        <button
+          ref={drawerButtonRef}
+          type="button"
+          className="btn"
+          aria-expanded={drawerOpen}
+          onClick={onToggleDrawer}
+        >
           ⚙ Simulator controls
         </button>
       </div>

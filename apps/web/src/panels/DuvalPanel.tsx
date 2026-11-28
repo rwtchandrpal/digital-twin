@@ -5,7 +5,7 @@
  * the latest point coloured by DGA status; cumulative point as a hollow marker. 7-gas table with
  * band chips (gasBand) and the 24 h OLS slope.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BANDED_GASES,
   DUVAL_ZONES,
@@ -18,7 +18,7 @@ import {
 import { getDga } from '../api.js';
 import { duvalTrajectory, svgHeight, triangleToSvg, zonePolygonSvg } from '../duvalView.js';
 import { fmtGas, fmtPpmPerDay } from '../format.js';
-import { useTwin } from '../store.js';
+import { useTwin, useView } from '../store.js';
 import type { DgaJson } from '../types.js';
 import { PanelTitle, Tag } from '../components/common.js';
 
@@ -50,8 +50,14 @@ function centroid(zone: DuvalZone): { x: number; y: number } {
 
 export function DuvalPanel() {
   const asset = useTwin((s) => s.asset);
-  const lastDga = useTwin((s) => s.data.lastDga);
-  const dgaLive = useTwin((s) => s.data.dgaLive);
+  const view = useView();
+  // Live or reconstructed (playback: latest DGA ≤ at, trajectory up to at; P7 decision 4).
+  const lastDga = view.lastDga;
+  const playback = view.source === 'playback';
+  const pbAt = playback ? view.endMs : null;
+  const dgaLiveStore = useTwin((s) => s.data.dgaLive);
+  const [pbFetched, setPbFetched] = useState<DgaJson[] | null>(null);
+  const pbSeq = useRef(0);
   const epoch = useTwin((s) => s.data.historyEpoch);
   const haveLive = useTwin((s) => s.data.live !== null);
   const [fetched, setFetched] = useState<DgaJson[] | null>(null);
@@ -65,7 +71,21 @@ export function DuvalPanel() {
       .catch(() => undefined);
   }, [epoch, haveLive]);
 
-  const traj = fetched === null ? [] : duvalTrajectory(fetched, dgaLive);
+  useEffect(() => {
+    if (pbAt === null) {
+      setPbFetched(null);
+      return;
+    }
+    const my = ++pbSeq.current;
+    getDga(pbAt - FETCH_DAYS * DAY_MS, pbAt + 1)
+      .then((d) => {
+        if (my === pbSeq.current) setPbFetched(d);
+      })
+      .catch(() => undefined);
+  }, [pbAt]);
+
+  const source = playback ? pbFetched : fetched;
+  const traj = source === null ? [] : duvalTrajectory(source, playback ? [] : dgaLiveStore);
   const evaluated = lastDga?.gated === true;
   const cum = lastDga?.duvalCumulative ?? null;
   const h = svgHeight(SIZE);

@@ -502,3 +502,56 @@ All are **user decisions** on the AI's P6 findings unless marked "AI choice, for
 - **The colour-by-exception audit now holds with no exemptions.**
 - **AI choices approved:** the hollow Duval cumulative point only once evaluated; the hot-spot KPI tile (checked: all four tiles fit Band 1's 4 columns at 1280 px, one line each, no overflow); the P7 placeholders; `tokens.css` excluded from Prettier.
 - (§9.5, §9.7, P6)
+
+## 28 Nov 2026: P7 spec decisions (user decisions on the P7 findings)
+
+All are **user decisions** on the AI's 16 P7 findings. Architecture §6.4, §6.5, §9.5 and §9.6 and the plan's P7 section are tagged [revised 28 Nov, P7].
+
+- **1) Ack 409.** A 409 means "already acked" or "closed", and the server changed nothing.
+  - **Chosen:** optimistic apply; a 409 does **not** roll back. It refetches `GET /alarms?state=active` and replaces that row, or drops it when it is no longer listed (closed), with the notice "Already acknowledged or closed". A 500 or network error rolls back to the previous instance.
+  - The POST body is applied only while the ack is still pending. An SSE `alarm` event clears the pending entry first, so a late POST body never overwrites a newer SSE escalation.
+  - **Rejected:** rolling back on 409 (the plan's first wording), because it would show an UNACK the server doesn't have.
+  - **Tests:** both orders (POST first, SSE first, plus a later escalation), 409 then refetch, 409 for a closed alarm (row dropped), 500 rollback, 500 after the SSE confirmation (nothing to roll back).
+- **2) Banner counter, per transition.** It counts every live `alarm` event that is a new instance (retrospective included) or an escalation: severity rank up, or a move to ACTIVE_UNACK from another state (escalation re-arm, REACTIVATE). Acks, RTN, de-escalations and clears don't count. A missed escalation is what the banner exists to show. The counter resets on entering playback and on returning to Live. A `resync` during playback shows "n+ … · live view resynced". The banner text reads "n new live **alarms**" (§9.5 wording, plan corrected).
+- **3) Return to Live.** The SSE stream stays open during playback and live state keeps updating the store. Return to Live only switches the view, with no refetch unless a resync happened (the `historyEpoch` bump handles that). §6.5 no longer lists "returning from playback" as a manual reconnect.
+- **4) Playback coverage.** The server adds `fan_cmd` to the playback telemetry (raw rows; null in rollups) and `raisedAt`, `retrospective` and `value` (the latest event value ≤ at) to each playback alarm, with no explanation (the stored one is the latest and would leak later values). Panels with nothing reconstructed say so: forecast, the 24 h LoL equivalent, PD ρ/baseline/H₂ (so no PD limit lines), the fan state before the raw horizon, and the PD chart before the raw horizon. LoL %, RUL and DP are computed in the browser from `lol_h` with the domain functions.
+  - **Changed by the user:** the tile's main value is the **bucket avg** (the series the chart draws), with the bucket max on the secondary line ("15-min max"). **Rejected:** max as the main value, because it shows a peak as if it were the state at `at`.
+  - **Measured:** day −21 19:30 local gives a 15-min avg of **143.68 °C** (max 145.37) on the test seed and 141.82 °C (max 143.31) on the local run, so the ~120+ °C criterion holds with the avg.
+- **5) Charts in playback.** The range tab's window **ends** at `at`, with the cursor at the right edge and the label "15-min rollup (before raw horizon)" when the window starts before t0 − 24 h. **Rejected:** a window centred on `at`, because its right half would show data from after the moment being viewed.
+- **6) Pacing.** 150 ms trailing debounce for drags. Latest request wins: older requests are aborted and stale responses dropped. Play ▶ (1 sim-h per wall-s) bypasses the debounce and waits for both the step timer and the previous response. It stops at the live edge. **Test:** a slow older response can't overwrite a newer one.
+- **7) Drawer state.** New `GET /sim/chaos`, the same shape as the POST response. Ingest counters are polled from `/stats/ingest` every 1 wall-s while the drawer is open.
+- **8) Scenario cards.** Ranges and defaults come from `/asset` (`sim.scenarios`). Only the config key per type and the unit labels live in the UI. OVERLOAD hours are converted to `durationMin` in one place. A 409 shows in the card. The outage note says "run at ×60".
+- **9) Recommendation action.** The label and payload come only from `explanation.recommendation.action`. A confirm popover states what is sent and that it is logged. The action shows on the scrubber from `/events`.
+- **10) Ack and actions are live-only** in playback (disabled with a hint).
+- **11) History tab disabled in playback** ("History is live-only"): its states and acks are current, so they would leak.
+- **12) Scrubber.**
+  - Entry at live now − 1 h; presets 24 h / 7 d / 30 d.
+  - Markers: alarm raises (critical/alarm red, warning amber, info skipped); scenario flags; action ticks.
+  - **Changed by the user:** a native `<input type="range">` (slider semantics) with ←/→ 1 min, PageUp/PageDown 1 h, Home/End. A marker click or Enter jumps to its ts. A "Go to" datetime field in the site zone sets `at` exactly. On the 30 d preset one pixel is about 40 sim-min, so day −21 19:30 can't be hit by dragging.
+- **13) `aria-live`** moved from the top-bar badge to Band 3's active-alarm count.
+- **14) `/events`** stays snake_case DB rows, now fully typed in the web app (`markers.ts`).
+- **15) "Active at ts" by `(ts, id)`** (changed by the user from "no change"): `ROW_NUMBER() OVER (PARTITION BY alarm_id ORDER BY ts DESC, id DESC)`. It is correct by construction because retrospective flush events carry past sim timestamps. **Test:** two events inserted with ids out of ts order; the `max(id)` mutation fails it.
+- **16) Budget.** No cuts; the work goes past the 1.0 h plan budget.
+- **A1) Global keys vs inputs.** `L` and `Esc` don't fire in text-entry fields, and `Esc` in the confirm popover closes only the popover. Pure `keymap.ts`, tested.
+- **A2) Drawer focus.** Opening the drawer focuses its heading. Esc or Close returns focus to the "Simulator controls" button. It is non-modal, so there is no focus trap.
+- **A3) Indicator.** PLAYBACK (`--warn`) shows while the stream is live underneath. RECONNECTING wins if the stream drops.
+- (§6.4, §6.5, §9.5, §9.6, P7)
+
+## 28 Nov 2026: P7 implementation notes (AI choices, for review)
+
+- **Text-entry rule (A1).** "Input" means a text-entry input. Range, checkbox, radio and button inputs don't block `L`/`Esc`, so `L` still returns to Live while the scrubber (a range input) has focus. **Rejected:** blocking every `<input>`, because then `L` would not work on the scrubber, where it is most likely to be pressed. Severity and duration fields are number inputs, so they block.
+- **Sensor alarm markers.** `sensor`-severity raises are drawn as slate ticks (not skipped like info), because a probe fault is something the operator should be able to find on the timeline.
+- **Severity rank** (sort and banner): critical > alarm > warning > sensor > info. The server's `/alarms` sort ranks sensor 0 (below info); the client sort puts it above info. Both agree on the asset severities.
+- **One view selector.** `view.ts` `selectView(store, asset)` feeds every panel, either live or reconstructed and never mixed. In playback it returns `loading` with every value null until the first `/playback/state` arrives (tested: no live value leaks). The panels keep their live history state separately, so Return to Live needs no refetch.
+- **PD chart in playback** is drawn only when the **whole** 24 h window ending at `at` is inside the raw horizon. A window that only partly overlaps the rollup tier would be served at 15-min buckets with no PD average.
+- **COMMS.STALE in playback.** A COMMS.STALE active at `at` still greys the KPI values ("stale since" its raise time). The live connection state never greys a playback view.
+- **Optimistic ack of RTN_UNACK** removes the row at once, because the server's ACK_RTN closes it. The previous instance is kept for rollback.
+- **Markers refresh.** A store `eventsEpoch` is bumped on live `alarm`, `scenario` and `action` events. The scrubber refetches `/events` for its range on a preset change or an epoch change, at most every 2 wall-s.
+- **History tab** fetches `/alarms?state=all` from the history start (t0 + the earliest seed tier, t0 − 30 d) and refetches when the live alarm set changes, at most every 2 wall-s.
+- **Drawer DERATE target** is a free field validated by the server (targetPu ∈ (0, 2.0], DECISIONS 28 Nov P4). There is no UI default, to avoid a magic number. The recommended target is offered on the alarm row instead.
+- **The outage hint is neutral text**, not amber, because it is a demo hint and not an asset status (colour by exception).
+- **Pacer `onPlayingChange`** callback was added so the ▶/❚❚ button updates when play stops itself at the live edge.
+- **Own test fix before implementation:** the first preset test expected the 30 d range of a now = t0 + 2 d to start at t0 − 30 d. It starts at now − 30 d, so no clamp applies. The expectation was corrected and a real clamp case added. This was not an architecture value.
+- **Mutation check:** 23 mutations, all killed. The first run let "409 rolls back" survive (the refetch overwrote the row either way). The 409 test now asserts no rollback before the refetch.
+- **Spec conflict found, not resolved (pre-P7, for review):** the engine's sensor rule id is `SENSOR.hotspot_fo`, built as `SENSOR.${name}` over `quality.temperatureChannels` = `["hotspot_fo", "top_oil", "ambient"]`. §9.5, the P6 decision "Rule id corrected to `SENSOR.hotspot_fo_c`", `schematic.ts` and `schematic.test.ts` use `SENSOR.hotspot_fo_c`. So the FO-probe region never colours and the hot-spot KPI's `model` fallback never triggers on a real sensor fault. Seen in the P7 run: the seeded day −21 overload shows `SENSOR.hotspot_fo` RTN_UNACK at 19:30, and a live OVERLOAD 1.5 pu at ×3600 raised it again (the quality rule reacting to the fast hot-spot rise). Options: (a) the web and §9.5 use `SENSOR.hotspot_fo`; (b) rename the quality channels to the `_c` channel names. Left as is in P7.
+- (§9.5, §9.6, P7)

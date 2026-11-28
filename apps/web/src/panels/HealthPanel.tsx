@@ -5,22 +5,25 @@
  */
 import { useState } from 'react';
 import { arcPath, bandTicks, bandTint, bandToken, gaugePoint } from '../gauge.js';
-import { fmtHi } from '../format.js';
-import { useTwin } from '../store.js';
+import { fmtHi, fmtSimTs } from '../format.js';
+import { timeZoneOf, useTwin, useView } from '../store.js';
 import { PanelTitle, Skeleton, Tag } from '../components/common.js';
 
 const G = { cx: 110, cy: 104, r: 86 };
 
 export function HealthPanel() {
   const asset = useTwin((s) => s.asset);
-  const hiLite = useTwin((s) => s.data.live?.hiLite ?? null);
-  const hi = useTwin((s) => s.data.hi);
+  const view = useView();
+  const hiLite = view.hiLite;
+  const hi = view.hi;
   const conn = useTwin((s) => s.data.conn);
   const [open, setOpen] = useState(false);
+  const playback = view.source === 'playback';
   const ticks = asset ? bandTicks(asset.config.hi) : [];
   const value = hiLite?.hi ?? null;
   const band = hiLite?.band ?? null;
-  const stale = conn !== 'live';
+  // Playback shows stored history: never greyed as live-stale.
+  const stale = !playback && conn !== 'live';
   const pf = hi?.principalFinding ?? null;
   const findings = hi?.findings ?? [];
 
@@ -74,6 +77,11 @@ export function HealthPanel() {
       <p className="caption" style={{ textAlign: 'center', margin: '4px 0 0' }}>
         Weights illustrative, not utility-calibrated · bands [C]
       </p>
+      {playback && hi !== null && (
+        <p className="caption" style={{ textAlign: 'center', margin: '2px 0 0' }}>
+          snapshot at {fmtSimTs(hi.ts, timeZoneOf(asset))} SIM
+        </p>
+      )}
       <div className="finding">
         {hi === null ? (
           <div className="skeleton-block" style={{ minHeight: 48 }} />

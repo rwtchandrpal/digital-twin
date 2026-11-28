@@ -3,13 +3,20 @@
  * Bars: "max pC, 1-h mean" over 24 h, aggregated in the browser from raw 1-m buckets (rollups
  * have no PD average), with the learned baseline and the 2× / 5× limit lines (PD.LEVEL ladder ×
  * baseline). Pulse-rate sparkline, ρ readout and an `H₂ corroborates` chip.
+ *
+ * Playback (P7 decision 4): the 24 h raw window ending at `at` when that whole window is inside
+ * the raw horizon (otherwise the rollup has no PD average: "not available (15-min history)").
+ * ρ, baseline and the H₂ chip are not reconstructed, so they read "n/a in playback" and the
+ * limit lines (ratio × baseline) are not drawn; PD.LEVEL at `at` is shown as a tag.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getTelemetry } from '../api.js';
 import { cssVar } from '../echarts.js';
 import { fmtAxisTs, fmtPc, fmtPps, fmtRatio, NBSP } from '../format.js';
 import { hourlyMeans, rollingHourMean, type HourMean } from '../pd.js';
-import { alarmList, timeZoneOf, useTwin } from '../store.js';
+import { timeZoneOf, useTwin, useView } from '../store.js';
+import { rawHorizonMs } from '../view.js';
+import { tintOf } from '../schematic.js';
 import { thresholdStyles } from '../thresholds.js';
 import { useChart } from '../useChart.js';
 import { PanelTitle, Tag } from '../components/common.js';
@@ -21,10 +28,20 @@ const REFETCH_MIN_WALL_MS = 5000;
 
 export function PdPanel() {
   const asset = useTwin((s) => s.asset);
-  const pd = useTwin((s) => s.data.live?.pd ?? null);
+  const view = useView();
+  const pd = view.pd;
   const nowSim = useTwin((s) => s.data.live?.simTs ?? null);
   const epoch = useTwin((s) => s.data.historyEpoch);
-  const alarms = useTwin((s) => s.data.alarms);
+  const alarms = view.alarms;
+  const playback = view.source === 'playback';
+  const pbAt = playback ? view.endMs : null;
+  const pbRaw = pbAt !== null && asset !== null && pbAt - WINDOW_MS >= rawHorizonMs(asset);
+  const [pbData, setPbData] = useState<{
+    pc: HourMean[];
+    pps: HourMean[];
+    rolling: number | null;
+  } | null>(null);
+  const pbSeq = useRef(0);
   const [data, setData] = useState<{
     pc: HourMean[];
     pps: HourMean[];
@@ -65,11 +82,35 @@ export function PdPanel() {
       fetch24h(nowSim);
   }, [nowSim]);
 
+  useEffect(() => {
+    if (pbAt === null || !pbRaw) {
+      setPbData(null);
+      return;
+    }
+    const my = ++pbSeq.current;
+    getTelemetry(pbAt - WINDOW_MS, pbAt + 1, ['pd_max_pc', 'pd_rate_pps'], MINUTES_24H)
+      .then((t) => {
+        if (my !== pbSeq.current) return;
+        const pcMin = t.points.map((p) => ({ t: p.t, avg: p.ch.pd_max_pc?.avg ?? null }));
+        const ppsMin = t.points.map((p) => ({ t: p.t, avg: p.ch.pd_rate_pps?.avg ?? null }));
+        setPbData({
+          pc: hourlyMeans(pcMin),
+          pps: hourlyMeans(ppsMin),
+          rolling: rollingHourMean(pcMin, pbAt),
+        });
+      })
+      .catch(() => undefined);
+  }, [pbAt, pbRaw]);
+
+  const shown = playback ? pbData : data;
   const rule = asset?.rules.find((r) => r.id === 'PD.LEVEL');
   const base = pd?.baselinePc ?? null;
+  const pdLevel = alarms.find(
+    (a) => a.ruleId === 'PD.LEVEL' && (a.state === 'ACTIVE_UNACK' || a.state === 'ACTIVE_ACK'),
+  );
 
   const option = useMemo(() => {
-    if (data === null || asset === null) return null;
+    if (shown === null || asset === null) return null;
     const tm = cssVar('--text-muted');
     const lines: Record<string, unknown>[] = [];
     if (base !== null) {
@@ -87,7 +128,7 @@ export function PdPanel() {
       const styles =
         rule === undefined
           ? []
-          : thresholdStyles(rule, alarmList(alarms), { scale: base, unit: 'pC', ratio: true });
+          : thresholdStyles(rule, alarms, { scale: base, unit: 'pC', ratio: true });
       for (const l of styles)
         lines.push({
           yAxis: l.value,
@@ -127,18 +168,18 @@ export function PdPanel() {
           type: 'bar',
           barMaxWidth: 10,
           itemStyle: { color: cssVar('--border-strong') },
-          data: data.pc.map((h) => [h.t + HOUR_MS / 2, h.mean]),
+          data: shown.pc.map((h) => [h.t + HOUR_MS / 2, h.mean]),
           markLine: { symbol: 'none', silent: true, data: lines },
         },
       ],
     };
-  }, [data, asset, base, rule, tz, alarms]);
+  }, [shown, asset, base, rule, tz, alarms]);
 
   const el = useChart(option);
 
   const spark = (() => {
-    if (data === null || data.pps.length < 2) return null;
-    const vals = data.pps.map((h) => h.mean);
+    if (shown === null || shown.pps.length < 2) return null;
+    const vals = shown.pps.map((h) => h.mean);
     const lo = Math.min(...vals);
     const hi = Math.max(...vals);
     const w = 120;
@@ -153,10 +194,32 @@ export function PdPanel() {
 
   return (
     <section className="panel" aria-labelledby="pd-title">
-      <PanelTitle right={pd?.confirmedByH2 ? <Tag kind="warn">H₂ corroborates</Tag> : undefined}>
+      <PanelTitle
+        right={
+          pdLevel !== undefined && playback ? (
+            <Tag
+              kind={tintOf(
+                pdLevel.severity === 'info'
+                  ? null
+                  : (pdLevel.severity as Parameters<typeof tintOf>[0]),
+              )}
+            >
+              PD.LEVEL {pdLevel.severity}
+            </Tag>
+          ) : pd?.confirmedByH2 ? (
+            <Tag kind="warn">H₂ corroborates</Tag>
+          ) : undefined
+        }
+      >
         <span id="pd-title">Partial discharge</span>
       </PanelTitle>
-      {option === null && <div className="skeleton-block chart-sm" />}
+      {playback && !pbRaw ? (
+        <p className="empty chart-sm-empty">
+          PD chart not available (15-min history: rollups have no PD average)
+        </p>
+      ) : (
+        option === null && <div className="skeleton-block chart-sm" />
+      )}
       <div
         ref={el}
         className="chart-sm"
@@ -165,13 +228,16 @@ export function PdPanel() {
         aria-label="PD max pC, 1-hour means, last 24 h"
       />
       <p className="caption" style={{ margin: '2px 0 6px' }}>
-        max pC, 1-h mean · last 24{NBSP}h · learned baseline (trend-based, not calibrated pC)
+        max pC, 1-h mean · {playback ? '24 h to the playback time' : `last 24${NBSP}h`} ·{' '}
+        {playback
+          ? 'baseline and 2×/5× limits not available in playback'
+          : 'learned baseline (trend-based, not calibrated pC)'}
       </p>
       <div className="row num" style={{ justifyContent: 'space-between' }}>
         <span>
-          ρ <strong>{fmtRatio(pd?.rho)}</strong>
+          ρ <strong>{playback ? 'n/a in playback' : fmtRatio(pd?.rho)}</strong>
         </span>
-        <span>1-h mean {fmtPc(pd?.mean1hPc)}</span>
+        <span>1-h mean {playback ? fmtPc(shown?.rolling) : fmtPc(pd?.mean1hPc)}</span>
       </div>
       <div className="row num" style={{ justifyContent: 'space-between', marginTop: 6 }}>
         <span className="caption">pulse rate (24 h)</span>
@@ -182,9 +248,9 @@ export function PdPanel() {
             <polyline points={spark} fill="none" stroke="var(--text-muted)" strokeWidth="1.5" />
           </svg>
         )}
-        <span>{fmtPps(data?.pps.at(-1)?.mean)}</span>
+        <span>{fmtPps(shown?.pps.at(-1)?.mean)}</span>
       </div>
-      {data?.rolling !== undefined && data.rolling !== null && (
+      {!playback && data?.rolling !== undefined && data.rolling !== null && (
         <p className="caption" style={{ margin: '6px 0 0' }} data-testid="pd-rolling">
           rolling hour from history {fmtPc(data.rolling)} (core {fmtPc(pd?.mean1hPc)})
         </p>

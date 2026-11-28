@@ -6,6 +6,9 @@
 import type { Severity } from '@twin/domain';
 import type { AlarmJson } from './types.js';
 
+/** The fields the mapping reads: live AlarmJson and playback rows both satisfy it. */
+type AlarmLike = Pick<AlarmJson, 'ruleId' | 'state' | 'severity'>;
+
 export type RegionState = Exclude<Severity, 'info'> | null;
 export type Region = 'windings' | 'oilTank' | 'radiators' | 'pdMarker' | 'foProbe';
 export type RegionStates = Record<Region, RegionState>;
@@ -35,7 +38,7 @@ const worse = (a: RegionState, sev: Severity): RegionState => {
   return a === null || r > (RANK[a] ?? 0) ? (sev as RegionState) : a;
 };
 
-export function regionStates(alarms: readonly AlarmJson[], gatedZone: string | null): RegionStates {
+export function regionStates(alarms: readonly AlarmLike[], gatedZone: string | null): RegionStates {
   const out: RegionStates = {
     windings: null,
     oilTank: null,
@@ -51,7 +54,7 @@ export function regionStates(alarms: readonly AlarmJson[], gatedZone: string | n
   return out;
 }
 
-export function kpiLoadState(alarms: readonly AlarmJson[]): RegionState {
+export function kpiLoadState(alarms: readonly AlarmLike[]): RegionState {
   let s: RegionState = null;
   for (const al of alarms)
     if (al.state !== 'NORMAL' && al.ruleId === 'LOAD.OVER') s = worse(s, al.severity);

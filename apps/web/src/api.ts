@@ -1,5 +1,18 @@
 /** REST client for `/api/v1` (architecture §6.4 [revised 28 Nov]). Same-origin (Vite proxies in dev). */
-import type { AssetJson, ClockJson, DgaJson, StateJson, TelemetryJson } from './types.js';
+import type { ControlBody } from './alarmTable.js';
+import type { EventsBody } from './markers.js';
+import type { ScenarioBody } from './scenarioCards.js';
+import type {
+  AlarmJson,
+  AssetJson,
+  ChaosJson,
+  ClockJson,
+  DgaJson,
+  IngestStatsJson,
+  PlaybackStateJson,
+  StateJson,
+  TelemetryJson,
+} from './types.js';
 
 export const API = '/api/v1';
 
@@ -49,19 +62,40 @@ export const getTelemetry = (
 export const getDga = (from: number, to: number): Promise<DgaJson[]> =>
   json(`/dga?${qs({ from: Math.floor(from), to: Math.ceil(to) })}`);
 
-export interface EventsJson {
-  alarms: unknown[];
-  scenarios: {
-    id: number;
-    type: string;
-    ts_start: number;
-    ts_end: number | null;
-    severity?: number;
-  }[];
-  actions: unknown[];
-}
-export const getEvents = (from: number, to: number): Promise<EventsJson> =>
+export const getEvents = (from: number, to: number): Promise<EventsBody> =>
   json(`/events?${qs({ from: Math.floor(from), to: Math.ceil(to) })}`);
 
 export const postClock = (body: { speed?: number; paused?: boolean }): Promise<ClockJson> =>
   json('/sim/clock', { method: 'POST', body: JSON.stringify(body) });
+
+export const getAlarms = (q: { state: 'active' | 'all'; from?: number; to?: number }) =>
+  json<AlarmJson[]>(
+    `/alarms?${qs(Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined)) as Record<string, string | number>)}`,
+  );
+
+export const postAck = (id: number, by = 'operator'): Promise<AlarmJson> =>
+  json(`/alarms/${id}/ack`, { method: 'POST', body: JSON.stringify({ by }) });
+
+export const getPlayback = (at: number, signal?: AbortSignal): Promise<PlaybackStateJson> =>
+  json(`/playback/state?${qs({ at: Math.round(at) })}`, signal ? { signal } : undefined);
+
+export const postScenario = (body: ScenarioBody): Promise<{ id: number }> =>
+  json('/sim/scenarios', { method: 'POST', body: JSON.stringify(body) });
+
+export const deleteScenario = (id: number): Promise<unknown> =>
+  json(`/sim/scenarios/${id}`, { method: 'DELETE' });
+
+export const getChaos = (): Promise<ChaosJson> => json('/sim/chaos');
+
+export const postChaos = (body: {
+  enabled?: boolean;
+  dupRate?: number;
+  reorderRate?: number;
+  lateRate?: number;
+  outageMin?: number;
+}): Promise<ChaosJson> => json('/sim/chaos', { method: 'POST', body: JSON.stringify(body) });
+
+export const postControl = (body: ControlBody | { type: 'CLEAR' }): Promise<unknown> =>
+  json('/control/actions', { method: 'POST', body: JSON.stringify(body) });
+
+export const getStats = (): Promise<IngestStatsJson> => json('/stats/ingest');

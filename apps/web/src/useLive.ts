@@ -66,7 +66,11 @@ export function useLive(): void {
           case 'clock':
             dispatch({ type: 'clock', data: data as ClockJson });
             break;
+          case 'action':
+            dispatch({ type: 'eventsChanged' });
+            break;
           case 'scenario':
+            dispatch({ type: 'eventsChanged' });
             getState()
               .then((s) => dispatch({ type: 'scenarios', data: s.scenarios }))
               .catch(() => undefined);
@@ -76,7 +80,7 @@ export function useLive(): void {
             refetchAll().catch(() => undefined);
             break;
           default:
-            break; // 'action' markers: P7
+            break;
         }
       },
     });

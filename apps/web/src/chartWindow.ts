@@ -48,3 +48,18 @@ export function needsRefetch(
   if (rangeOf(range).live) return false;
   return nowSimMs - f.simMs >= f.bucketMs && nowWallMs - f.wallMs >= REFETCH_MIN_WALL_MS;
 }
+
+/** Playback (DECISIONS 28 Nov "P7 spec decisions" 5): the range tab's window ending at `at`. */
+export function playbackWindow(range: RangeId, atMs: number): { from: number; to: number } {
+  return { from: atMs - rangeOf(range).ms, to: atMs };
+}
+
+/** The window starts before the raw horizon, so /telemetry serves ≥ 15-min rollup buckets. */
+export const windowBeforeHorizon = (
+  w: { from: number; to: number },
+  rawHorizonMs: number,
+): boolean => w.from < rawHorizonMs;
+
+/** Fetched history trimmed to (from, to] (playback never mixes in live ring ticks). */
+export const trimWindow = (history: readonly RingPoint[], w: { from: number; to: number }) =>
+  history.filter((p) => p.t > w.from && p.t <= w.to);

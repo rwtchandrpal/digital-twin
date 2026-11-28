@@ -63,6 +63,8 @@ export const CHANNELS: Readonly<Record<string, ChannelMap>> = {
   residual_k: { raw: 'residual_k', avg: null, min: null, max: 'residual_max' },
   ageing_v: { raw: 'ageing_v', avg: 'ageing_v_avg', min: null, max: null, model: true },
   lol_h: { raw: 'lol_h', avg: null, min: null, max: 'lol_h_end' },
+  // [revised 28 Nov, P7 decision 4] fan state for the playback schematic; no rollup column.
+  fan_cmd: { raw: 'fan_cmd', avg: null, min: null, max: null },
 };
 
 /** Smallest ladder bucket ≥ range / maxPoints, forced ≥ 15 m before the raw horizon (§6.4). */
@@ -370,25 +372,42 @@ export function apiRouter(srv: TwinServer): express.Router {
     const dga = db
       .prepare('SELECT * FROM dga_samples WHERE asset_id = ? AND ts <= ? ORDER BY ts DESC LIMIT 1')
       .get(ASSET_ID, at) as Record<string, unknown> | undefined;
-    // Active at `at`: the alarm's last alarm_events row ≤ at is not NORMAL.
+    // Active at `at`: the alarm's latest alarm_events row ≤ at, by (ts, id), is not NORMAL
+    // [revised 28 Nov, P7 decision 15]. Retrospective flush events carry past sim timestamps,
+    // so id order alone is not ts order.
     const alarms = db
       .prepare(
-        `SELECT a.id, a.rule_id, e.to_state, e.severity FROM alarm_events e JOIN alarms a ON a.id = e.alarm_id
-         WHERE e.id IN (SELECT max(id) FROM alarm_events WHERE ts <= ? GROUP BY alarm_id)
-           AND e.to_state <> 'NORMAL' ORDER BY a.id`,
+        `SELECT a.id, a.rule_id, a.raised_at, a.retrospective, e.to_state, e.severity, e.value
+         FROM (SELECT alarm_id, to_state, severity, value,
+                      ROW_NUMBER() OVER (PARTITION BY alarm_id ORDER BY ts DESC, id DESC) AS rn
+               FROM alarm_events WHERE ts <= ?) e
+         JOIN alarms a ON a.id = e.alarm_id
+         WHERE e.rn = 1 AND e.to_state <> 'NORMAL' AND a.asset_id = ? ORDER BY a.id`,
       )
-      .all(at) as { id: number; rule_id: string; to_state: string; severity: string }[];
+      .all(at, ASSET_ID) as {
+      id: number;
+      rule_id: string;
+      raised_at: number;
+      retrospective: number;
+      to_state: string;
+      severity: string;
+      value: number | null;
+    }[];
     res.json({
       at,
       resolution,
       telemetry,
       hi: hi === undefined ? null : healthRowJson(hi),
       dga: dga === undefined ? null : dgaRowJson(dga),
+      // No explanation: alarms.explanation_json is the latest one and would leak values after `at`.
       alarms: alarms.map((a) => ({
         id: a.id,
         ruleId: a.rule_id,
         state: a.to_state,
         severity: a.severity,
+        raisedAt: a.raised_at,
+        retrospective: a.retrospective === 1,
+        value: a.value,
       })),
     });
   });
@@ -436,6 +455,11 @@ export function apiRouter(srv: TwinServer): express.Router {
       srv.store.transaction(() => srv.store.endScenario(rec.id, rec.tsEnd as number));
     srv.publish('scenario', { kind: 'cleared', ...rec });
     res.json(rec);
+  });
+
+  // [revised 28 Nov, P7 decision 7] the drawer's state after a page reload.
+  r.get('/sim/chaos', (_req, res) => {
+    res.json({ settings: srv.sim.chaos.settings, outage: srv.sim.chaos.outage });
   });
 
   r.post('/sim/chaos', (req, res) => {

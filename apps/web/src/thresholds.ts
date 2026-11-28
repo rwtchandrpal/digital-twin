@@ -49,11 +49,12 @@ const ACTIVE_COLOR: Readonly<Record<string, { color: string; label: string }>> =
 const CONF: Readonly<Record<string, string>> = { check: '[C]', design: '[D]', verified: '[V]' };
 const UNIT: Readonly<Record<string, string>> = { degC: '°C' };
 
-const isActive = (a: AlarmJson): boolean => a.state === 'ACTIVE_UNACK' || a.state === 'ACTIVE_ACK';
+const isActive = (a: Pick<AlarmJson, 'state'>): boolean =>
+  a.state === 'ACTIVE_UNACK' || a.state === 'ACTIVE_ACK';
 
 export function thresholdStyles(
   rule: Rule,
-  alarms: readonly AlarmJson[],
+  alarms: readonly Pick<AlarmJson, 'ruleId' | 'state' | 'severity'>[],
   opts: LineOptions = {},
 ): LineStyle[] {
   const current = alarms.find((a) => a.ruleId === rule.id && isActive(a))?.severity ?? null;

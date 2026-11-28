@@ -171,3 +171,66 @@ export interface TelemetryJson {
 }
 
 export type ConnState = 'connecting' | 'live' | 'reconnecting';
+
+/** One alarm in GET /playback/state (architecture §6.4 [revised 28 Nov], P7 decision 4). */
+export interface PlaybackAlarmJson {
+  id: number;
+  ruleId: string;
+  state: AlarmState;
+  severity: Severity;
+  raisedAt: number;
+  retrospective: boolean;
+  /** alarm_events.value of the latest event ≤ at. */
+  value: number | null;
+}
+
+/** GET /playback/state?at= (reconstructed snapshot; no explanation: it would leak later values). */
+export interface PlaybackStateJson {
+  at: number;
+  resolution: 'raw' | '15m';
+  telemetry: { ts: number; ch: TelemetryPoint['ch'] } | null;
+  hi: HealthJson | null;
+  dga: DgaJson | null;
+  alarms: PlaybackAlarmJson[];
+}
+
+/**
+ * An alarm row as the panels and the table see it, live (AlarmJson) or reconstructed
+ * (PlaybackAlarmJson adapted): fields that playback cannot reconstruct are null.
+ */
+export interface ViewAlarm {
+  id: number;
+  ruleId: string;
+  state: AlarmState;
+  severity: Severity;
+  raisedAt: number;
+  retrospective: boolean;
+  lastValue: number | null;
+  count: number | null;
+  ackedBy: string | null;
+  clearedAt: number | null;
+  explanation: AlarmExplanation | null;
+}
+
+export interface ChaosJson {
+  settings: {
+    enabled: boolean;
+    dupRate: number;
+    reorderRate: number;
+    reorderDelayTicks: number;
+    lateRate: number;
+    lateDelayTicksMin: number;
+    lateDelayTicksMax: number;
+  };
+  outage: { startMs: number; endMs: number } | null;
+}
+
+export interface IngestStatsJson {
+  accepted: number;
+  duplicates: number;
+  reordered: number;
+  late: number;
+  buffered: number;
+  rejected: number;
+  gaps: number;
+}
