@@ -101,3 +101,80 @@ Dated entries: what was chosen, what was rejected, and why. Section references (
   - **Rate exceedance means a rising gas only (slope > +limit).** A gas decaying after a fault clears (e.g. −20 ppm/day) is not an exceedance, so the episode can close.
   - **Rejected:** closing on the first normal sample (one quiet sample mid-fault would reset the baseline and the incremental trajectory); sample-count delays (they change meaning if `sim.clock.dgaPeriodMin` changes); |slope| > limit (an episode would never close while the gas decays).
   - **Why:** the architecture defines when an episode opens but not when it closes. 48 h is two full 24 h OLS windows, so a closed episode means a full day of rates computed entirely from post-fault data, plus a day of margin. The keys were added in P0.1; this records the rule.
+
+## 28 Nov 2026: DGA.STATUS warns at Status 2; off-delay 2 → 6 samples
+
+- **Chosen [D]:** `DGA.STATUS` keeps both rungs (warning = 2, alarm = 3). Its off-delay goes from 2 to **6 samples**, the same as `DGA.C2H2`. The switch between the options is the ladder itself: deleting the `warning` rung gives "alarm at 3 only", so there is no separate boolean.
+- **Rejected:** alarm at Status 3 only (the `DGA.RATE.<gas>` rules "already cover" the rate-only phase); keeping the 2-sample off-delay.
+- **Why:** at 20 ppm/day, C₂H₂ crosses its 1 ppm L2 edge at about day 1.75, so noise makes the status flicker 3 ↔ 2. Under "alarm at 3 only", each flicker clears the instance and raises it again, which is chatter (§4.8: "none chattering"). That option would also leave a stable L2 gas with no rate exceedance silent. The 6-sample off-delay removes almost all of the flicker. Evidence from a THERMAL_FAULT sweep (20 ppm/day, hourly DGA, 5 sim-days, 200 seeds, `sim.noise`, real P2 status/rate functions; now `apps/server/test/scenarios/thermal-fault-alarm-budget.test.ts`):
+
+  | Option, STATUS offDelay | Max instances | Mean / max raise + escalate | Seeds where STATUS flickers  |
+  | ----------------------- | ------------- | --------------------------- | ---------------------------- |
+  | A (warning at 2), off 2 | 4             | 4.44 / 6                    | 71 / 200 (re-escalates)      |
+  | B (alarm at 3), off 2   | 5             | 3.44 / 5                    | 71 / 200 (clears, re-raises) |
+  | A, off 6 (**chosen**)   | 4             | 4.08 / 5                    | 2 / 200                      |
+  | B, off 6                | 4             | 3.08 / 4                    | 2 / 200                      |
+
+  Noise-free timeline: status 2 at day 0.46 (rate alone); `DGA.RATE.ch4` at 0.50; `DGA.RATE.c2h4` at 1.50; status 3 at 1.75; `DGA.RATE.ch4` clears at 2.38. The sweep used a minimal stand-in for the alarm engine; the repo test runs the real `AlarmEngine`.
+
+- **Accepted side effects:** `DGA.RATE.co` raises on ~6 % of seeds (12 / 200), because the fault's CO term (40 ppm/day) sits close to the 50 ppm/day limit. That is inside the ≤ 6 budget. C₂H₂ reaches ≈ 2.87 ppm by day 5, so `DGA.C2H2` (> 3 ppm) fires just after the P4 window. A thermal fault that goes on to produce C₂H₂ is a realistic progression, so the P4 test must **not** assert that `DGA.C2H2` is absent after day 5. (§4.8, §5)
+
+## 28 Nov 2026: P3 alarm-engine semantics
+
+- **On/off-delay convention [D].** The on-timer starts at the timestamp of the first true sample. Any false sample resets it. The alarm fires at the first sample with `ts − tFirstTrue ≥ delay`. The off-timer works the same way, on "value < setpoint − deadband"; a sample inside the deadband band resets it. Example: residual 7.5 K at 1-min samples from t0 fires at exactly t0 + 30 min, and not at t0 + 29 min.
+  - **Gaps:** a gap between consecutive samples longer than the stream's stale threshold (§4.6) resets both on- and off-timers. Otherwise two samples either side of an outage could raise an alarm the engine never observed. Shorter gaps don't reset, because the model holds its inputs over them. The caller passes the threshold with each sample (`gapResetMs`), since it depends on speed.
+  - **Rejected:** never resetting on gaps; resetting on every gap.
+- **Delay units [D].** `min` = sim time. `samples` = the Nth consecutive sample of that rule's own input stream. `null` = 0 (fires or clears on the first sample). SENSOR rules stay in samples, because the quality flags they count are per-sample. This makes their meaning speed-dependent (3 samples = 3 s at ×1, 3 min at ×60), which is documented in the README limitations.
+- **Deadbands [D].** `abs`: clear when v < sp − amount. `rel`: clear when v < sp × (1 − amount/100) (`DGA.RATE.ch4`: < 7.2 ppm/day). Both are strict, computed for each rung against that rung's setpoint, and never applied on the raise side. `null`: clear when v < sp (flags and status).
+- **Ladders [D].** Each rung has its own on-timer and they share the rule's on-delay. The escalation timer starts when the value first exceeds the higher setpoint. Levels can be skipped: the target is the highest rung held for the on-delay (95 → 125 °C gives one `RAISE` at alarm). De-escalation goes straight to the highest rung still held (v ≥ sp − db) after the off-delay, and **doesn't change the ack state**. A later escalation re-arms ACTIVE_UNACK.
+- **Transitions [D]:** `RAISE`, `ESCALATE`, `DEESCALATE`, `ACK`, `RTN` (ACTIVE_UNACK → RTN_UNACK), `CLEAR` (ACTIVE_ACK → NORMAL), `ACK_RTN` (RTN_UNACK → NORMAL by operator ack) and `REACTIVATE` (RTN_UNACK → ACTIVE_UNACK when the condition returns before the ack; same instance, `count++`). REACTIVATE is required by the partial unique index: an RTN_UNACK instance still holds the open slot. `peak` / `last` are in-place updates and aren't emitted. `ack()` returns `NOT_FOUND` / `NOT_ACKABLE` / `ALREADY_ACKED`; the server maps these to 404 / 409 / 409, with no state change on 409.
+- **No usable input [D].** A `null` value, or a temperature flagged STUCK or SPIKE, resets the on-timers, and active instances hold their state without clearing. `COOL.RESIDUAL` gets `null` whenever the FO quality is bad (a frozen FO sensor would otherwise create a residual, and SENSOR_STUCK expects "no asset alarm"). `THERM.HS` falls back to the model value.
+- **Retrospective [D].** The flag is per sample. An instance is retrospective if a buffered sample _raised_ it. Each event carries the flag of the sample that caused it. The engine ignores any sample at or before the rule's last timestamp, so the domain itself can prove that late data never raises alarms.
+- **Info alerts [D].** `info` severity is an ISA alert. It runs the same state machine but doesn't count toward "normal operation: 0 alarms" or the "≤ 6 per scenario" budget, which counts raises + escalations of warning severity and above. The README says "0 alarms, n info alerts".
+- **Instance ids [D].** The engine assigns ids from a `nextId` the server passes in (max(alarms.id) + 1), so they can be `alarms.id` directly while the domain stays pure. An id in [first `nextId`, current `nextId`) that is no longer open → `NOT_ACKABLE`. Any other id the engine doesn't hold → `NOT_FOUND` (the server checks the DB first for ids from before boot).
+- **Flag rules [D] (AI choice, for review).** `DGA.C2H2`, `COMMS.STALE.<device>` and `SENSOR.<channel>` take value 1 / 0 (the condition is computed upstream: `c2h2Check`, the stale check, the quality bits) against an implied setpoint of 1. `DGA.STATUS` (`op: eq`) is evaluated as "status ≥ rung", which for the integer statuses gives the same rung as equality.
+- (§4.8, §6.4, §7.2)
+
+## 28 Nov 2026: P3 data-quality rules
+
+- **Spike [D].** Compared against the **last non-spike sample**: spike if |θ − θref| > `maxDeltaKPerMin` × max(1, dtMin), where dtMin is the time since the **previous** sample (AI choice, for review: measuring dt from θref would let the allowance grow with each flagged sample, so a held step would be accepted after 2 min and the re-baseline would never apply). After `quality.spike.rebaselineSamples` = 5 consecutive spikes, the 5th (still flagged) becomes the new reference.
+  - **Rejected:** a literal per-minute rate. At ×1 (1-s frames) the FO noise (σ 0.5 K over 1 s ≈ 30 K/min) would flag every frame. Also rejected: no re-baseline, which would lock out a real step forever.
+- **Stuck [D] (AI choice, for review).** STUCK when the current value has been identical for ≥ `windowSamples` (30) consecutive samples **and** load max − min over that whole identical run > `minLoadChangePu` (0.1). With a flat load → not stuck. Measuring over the whole run (not only the last 30) keeps a frozen sensor flagged after the load stops moving. Limitation: at ×1, 30 samples = 30 s and load never moves 0.1 pu that fast, so the detector cannot fire at ×1 (README limitations).
+- **Stale [D].** Threshold = max(`periodMultiplier` × period, (`buffers.reorderTimeoutWallS` + `transportLatencyWallS`) × speed), in sim time. Stale when now − lastApplied > threshold (strict); never applied → stale. Edge: 4 s at ×1, 240 s at ×60, 4 h at ×3600. At ×3600 a 20-min outage therefore never goes stale: the P5 outage test, the P7 outage demo and the video segment all run at **×60**.
+- (§4.6)
+
+## 28 Nov 2026: P3 health-index rules
+
+- **COOL.RESIDUAL has no HI factor [D].** The alarm is the channel for it (CIGRE TB 761: urgent findings go outside the index). When the thermal factor is < 4 and `COOL.RESIDUAL` is active, the thermal finding's cause is `COOLING_DEGRADED` instead of `OVERLOAD`. `THERM.TO` is alarm only, with no HI effect.
+- **PD_CONFIRMED_BY_H2 [D]** is added to the PD finding as evidence and as cause `DIELECTRIC_ACTIVITY`, with no score change. Without the confirmation, the PD finding's cause is `DIELECTRIC_ACTIVITY_SUSPECTED` (AI choice, for review in the `codes.ts` catalogue).
+- **COMMS.\* / SENSOR.\*** only set `restricted` (any `COMMS.STALE` or `SENSOR.*` active). A single spike doesn't restrict.
+- **DGA "C₂H₂ > L4 and rising" [D]:** rising = 24 h OLS slope > `dga.c2h2RisingPpmPerDay` = 0.25 ppm/day; a null slope = not rising.
+  - **Rejected:** slope > 0, which flips on noise. A flat 3.5 ppm would flicker between s = 0 and s = 1 and switch the HI cap on and off.
+  - **Noise floor:** σ ≈ 0.05 ppm and Σ(t − t̄)² ≈ 2.0 day² for 24 hourly samples give σ_slope ≈ 0.035 ppm/day, so 0.25 is about 7σ. That is still below the ≈ 0.55 ppm/day stage-3 net rate. Verified by a 1,000-seed sweep in `hi.test.ts` (flat 3.5 ppm → 0 flips; 0.6 ppm/day ramp → detected).
+- **Duval for the DGA factor [D]:** the gated zone (the incremental point while an episode is open, otherwise cumulative; `null` when the gate is closed). Severity ranking for the property test: none / PD / T1 / T2 < T3 / D1 / DT < D2.
+- **Never-known input [D].** A factor with no data ever is **left out of both the numerator and the denominator**, `restricted` is set, and the finding says "no data". The cap still applies to the known factors. If no factor is known, HI and band are `null`.
+  - **Rejected:** scoring it 4, which claims a healthy reading that doesn't exist.
+- **Rounding before banding [D].** HI is rounded to 1 decimal first, and the band is taken from the rounded value, so the displayed number and the band never disagree (30.04 → "30.0 Very Poor", never "30.0 Poor").
+- **Inputs [D].** θh uses the same source as `THERM.HS` (FO when its quality is good, else the model), with spike samples excluded. Principal finding: largest w·(4 − s), then the lower score, then config weight order (dga, thermal, pd, life, load). With every factor at 4 the principal is `null`.
+- **Rolling windows [D].** Both are half-open, (now − W, now]: a sample exactly 24 h old has expired. The 24 h max θh is an exact monotonic deque. The 7-day % above 1.0 pu weights each sample by `tᵢ − tᵢ₋₁`, capped at `hi.scores.load.maxSampleGapS` = 60 s (longer gaps are missing data). Above means strictly > `overPu`. The denominator is the covered time. 1-min buckets (`hi.scores.load.bucketMin` = 1) keep memory bounded at any frame rate, with an error of at most one bucket.
+- (§4.7)
+
+## 28 Nov 2026: P3 alarm recommendations
+
+- **Chosen [D]:** the DERATE target = `recommendDerate`(twin, current ambient, `THERM.HS` warning setpoint, conservative = `COOL.RESIDUAL` active) / `puBaseMva`, rounded to 0.01 pu. The action is attached only when the target is below the current load.
+  - `THERM.HS` → DERATE.
+  - `COOL.RESIDUAL` → DERATE, always conservative (0.77 pu at 18 °C).
+  - `THERM.TO` → `FANS_FORCE_ON` when `fan_cmd = 0`, unless `COOL.RESIDUAL` is active: then the fans aren't working, so DERATE (conservative) instead.
+  - The explanation is rebuilt on every RAISE / ESCALATE / DEESCALATE / REACTIVATE.
+- (§4.3, §4.8)
+
+## 28 Nov 2026: P3 implementation choices
+
+- **Flag rules ignore `op` [D].** A flag rule (a `thresholdsFrom` that doesn't resolve to a number for the instance: `DGA.C2H2`, `COMMS.STALE.<device>`, `SENSOR.<channel>`) raises on value ≥ 1, whatever its config `op` says. `COMMS.STALE` is written `op: gt` in config (it describes the underlying "seconds > threshold" check), so evaluating 1 > 1 would never fire. The test `COMMS.STALE.edge-1 (flag, null delays)` caught this.
+- **Rule-state reset on clear [D].** When an instance closes (CLEAR or ACK_RTN), the rule's timers reset, so the next instance needs a full on-delay from a fresh true sample.
+- **RTN_UNACK and peak [D].** While an instance is RTN_UNACK, `lastValue` keeps updating but `peakValue` doesn't. A REACTIVATE folds its value into the peak.
+- **Bucket expiry [D].** A 1-min bucket of the 7-day load counter is dropped once its end is at or before now − 7 d. A partly expired edge bucket stays until then, which is the ≤ one-bucket error documented above. The 24 h deque drops entries at exactly 24 h, and `max()` also re-checks the window, so a query at a later `now` without a push is still exact.
+- **HI standard refs for life and load [C].** Life → IEC 60076-7 (ageing rate V, loss of life, [V]); load history → IEC 60076-7 loading guide [C]. DGA uses the `DGA.STATUS` rule ref, or the Duval ref when a zone is present; thermal and PD use their alarm-rule refs.
+- **Chatter test uses a slow oscillation too [D].** A ±1 K oscillation with a 1-min period never spends 5 min below 120 °C, so the off-delay alone prevents chatter and a deadband mutation survives. The 20-min-period case and the deadband-0 control are the ones that kill the "deadband 2 → 0" mutation.
+- **Mutation check (P3).** 18 mutations, all killed after one test was strengthened: the deque-expiry mutation (`<=` → `<`) first survived because `max()` re-checks the window; a memory test now pins expiry at exactly 24 h.
+- (§4.7, §4.8)

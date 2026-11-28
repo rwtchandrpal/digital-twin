@@ -340,11 +340,11 @@ The rule classifier and the polygons agreed on **200,000 / 200,000** random poin
 | Check | Rule [D] | Effect |
 |---|---|---|
 | Range | Outside physical bounds (§6.2) | Reading rejected at validation, counter++ |
-| Spike | \|Δθ\| > 5 K per sim-minute on temperatures | Quality bit `SPIKE`. Value not used for alarms |
-| Stuck | Zero variance over 30 consecutive samples **and** load changed > 0.1 pu meanwhile | `STUCK` → sensor-fault alarm (slate) |
+| Spike | \|θ − θref\| > 5 K × max(1, dtMin), θref = last non-spike sample; re-baseline after 5 consecutive spikes [revised 28 Nov, see DECISIONS.md] | Quality bit `SPIKE`. Value not used for alarms |
+| Stuck | Zero variance over ≥ 30 consecutive samples **and** load changed > 0.1 pu over that run | `STUCK` → sensor-fault alarm (slate) |
 | Stale | No applied frame for > max(3 × period_sim, (2 s + 2 s) × speed) | Comms alarm (slate). HI → **restricted** |
 
-The stale threshold is floored by **wall-clock transport latency scaled by speed**. Otherwise at ×3600 the 2 s reorder window (= 2 sim-hours) would make every device look stale. Time acceleration interacts with network tolerances, and this is a good interview point.
+Edge thresholds: 4 s at ×1, 240 s at ×60, 4 h at ×3600, so a 20-min outage goes stale only at ×60 or below (outage demos and tests run at ×60). The stale threshold is floored by **wall-clock transport latency scaled by speed**. Otherwise at ×3600 the 2 s reorder window (= 2 sim-hours) would make every device look stale. Time acceleration interacts with network tolerances, and this is a good interview point.
 
 ### 4.7 Health index
 
@@ -363,6 +363,8 @@ HI_raw = 100 · Σ(w_j · s_j) / Σ(4 · w_j)                    [C] Jahromi-sty
 HI     = min(HI_raw, 30)  if any s_j = 0                     [D] worst-case cap (CIGRE TB 761: weighting "can hide critical failure modes")
 restricted = any input stale or quality-bad                  [V] CIGRE TB 858 "restricted"
 ```
+
+[revised 28 Nov, see DECISIONS.md] A factor with no data ever is left out of both sums (and sets `restricted`); the cap applies to the known factors. HI is rounded to 1 decimal **before** the band is taken. "C₂H₂ > L4 and rising" = 24 h OLS slope > `dga.c2h2RisingPpmPerDay` (0.25). `COOL.RESIDUAL`, `THERM.TO`, `COMMS.*` and `SENSOR.*` don't change the score: a residual alarm changes the thermal finding's cause to `COOLING_DEGRADED`, `PD_CONFIRMED_BY_H2` adds evidence and cause `DIELECTRIC_ACTIVITY` to the PD finding, and comms/sensor alarms set `restricted`.
 
 - **Boot value:** all 4s except life (28 % → 3). HI = 100·138/144 = **95.8 → "Very Good"** [✓ calc].
 - **Bands [C], low confidence:**
@@ -398,13 +400,18 @@ Example rendering: **`HI 46 · Poor · Principal: DGA.T2 — thermal fault 300�
 ```mermaid
 stateDiagram-v2
   [*] --> NORMAL
-  NORMAL --> ACTIVE_UNACK: condition true ≥ on-delay
-  ACTIVE_UNACK --> ACTIVE_ACK: operator ack
-  ACTIVE_UNACK --> RTN_UNACK: clears (value past setpoint − deadband ≥ off-delay)
-  ACTIVE_ACK --> NORMAL: clears
-  RTN_UNACK --> NORMAL: operator ack
-  ACTIVE_ACK --> ACTIVE_UNACK: severity escalates
+  NORMAL --> ACTIVE_UNACK: RAISE (condition true ≥ on-delay)
+  ACTIVE_UNACK --> ACTIVE_ACK: ACK (operator)
+  ACTIVE_UNACK --> RTN_UNACK: RTN (value < setpoint − deadband ≥ off-delay)
+  ACTIVE_ACK --> NORMAL: CLEAR
+  RTN_UNACK --> NORMAL: ACK_RTN (operator ack)
+  RTN_UNACK --> ACTIVE_UNACK: REACTIVATE (condition returns before ack, count++)
+  ACTIVE_ACK --> ACTIVE_UNACK: ESCALATE
+  ACTIVE_UNACK --> ACTIVE_UNACK: ESCALATE / DEESCALATE
+  ACTIVE_ACK --> ACTIVE_ACK: DEESCALATE (ack state unchanged)
 ```
+
+**Timing convention [revised 28 Nov, see DECISIONS.md]:** the on-timer starts at the first true sample's timestamp, any false sample resets it, and the alarm fires at the first sample with `ts − tFirstTrue ≥ delay` (min delays in sim time; sample delays count that rule's own samples). The off-timer works the same way on `value < setpoint − deadband` (abs: `sp − amount`; rel: `sp·(1 − amount/100)`, strict). A gap longer than the stream's stale threshold (§4.6), a `null` value or a quality-flagged input resets the timers; active instances hold. Ladders may skip levels, and de-escalation goes straight to the highest rung still held without changing the ack state. `info` is an ISA alert and is excluded from the alarm-rate budget below.
 
 - **Deduplication:** one instance per (asset, ruleId), enforced by a partial unique index. Repeats increment `count` and update `peak_value`. Escalation (e.g. warning → alarm) **re-arms unacknowledged**. De-escalation happens only after value < lower setpoint − deadband for the off-delay.
 - Rules are evaluated **only on applied (in-order) data**. Buffered backfill can raise alarms flagged `retrospective: true` (shown, not "fresh"). Late frames never raise alarms (§7).
@@ -427,7 +434,7 @@ stateDiagram-v2
 | `THERM.TO` | θo | warning > 95 · alarm > 105 · critical > 115 °C | 2 K / 5 / 5 | IEC 60076-7 [C] |
 | `LOAD.OVER` | K | info > 1.0 · alarm > 1.3 pu | 0.03 / 5 / 5 | [D] |
 | `COOL.RESIDUAL` | r > 7 K | alarm | 2 K / **30 min** / 15 | [D]. Healthy r ≤ 3.5 K [✓ calc] |
-| `DGA.STATUS` | status | warning = 2 · alarm = 3 | — / 1 sample / 2 samples | IEEE C57.104-2019 logic [C] |
+| `DGA.STATUS` | status | warning = 2 · alarm = 3 | — / 1 sample / **6 samples** [revised 28 Nov, see DECISIONS.md] | IEEE C57.104-2019 logic [C] |
 | `DGA.RATE.<gas>` | OLS slope > limit | warning | 10 % / 2 samples / 3 | [D] |
 | `DGA.C2H2` | Δ ≥ 1 ppm or > 3 ppm | critical | — / 1 sample / 6 | IEEE C57.104 emphasis [C]. RM rate alert |
 | `PD.LEVEL` | ρ | warning ≥ 2 · alarm ≥ 5 | 0.3 / 30 / 30 | [D]. RM "PD > 100 pC" |
@@ -447,7 +454,7 @@ interface AlarmExplanation {
 }
 ```
 
-**Alarm-rate target** (ISA-18.2 benchmarks, Emerson): normal operation → **0 alarms**. Each scenario → ≤ 6 alarms, none chattering. This is asserted in tests.
+**Alarm-rate target** (ISA-18.2 benchmarks, Emerson): normal operation → **0 alarms** (info alerts are reported separately: "0 alarms, n info alerts"). Each scenario → ≤ 6 alarms (raises + escalations of warning severity and above), none chattering. This is asserted in tests [revised 28 Nov, see DECISIONS.md].
 
 ---
 
@@ -613,7 +620,7 @@ Because the rollup only advances when the raw insert actually happened, **replay
 | `GET /dga?from&to` | DGA samples incl. Duval cumulative/incremental points | |
 | `GET /health-index?from&to` | HI snapshots | |
 | `GET /alarms?state=active\|all&from&to` | Alarm instances + explanation | Sorted: unack → severity → time |
-| `POST /alarms/:id/ack` | `{ by?: string }` → 200 / 409 if already acked / 404 | Idempotent for the same target state |
+| `POST /alarms/:id/ack` | `{ by?: string }` → 200 / 409 if already acked or not ackable (closed) / 404 | A 409 changes nothing, so retrying an ack is safe [revised 28 Nov, see DECISIONS.md] |
 | `GET /events?from&to` | Timeline markers: alarm transitions + scenarios + actions | For the playback scrubber |
 | `GET /playback/state?at=ts` | Reconstructed snapshot at `ts` | Nearest telemetry ≤ ts, latest HI ≤ ts, latest DGA ≤ ts, alarms active at ts (from `alarm_events`) |
 | `POST /sim/clock` | `{ speed?: 1\|60\|600\|3600, paused?: boolean }` | |

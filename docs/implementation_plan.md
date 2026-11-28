@@ -131,7 +131,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] Rolling helpers: 24 h max θh via a **monotonic deque** (O(1) amortised). 7-day %-time above 1.0 pu via a running counter. Both are worth naming in the interview as the DSA you used
 
 **Verification criteria**
-- [ ] **Chatter test:** a value oscillating ±1 K around 120 °C for 2 h → exactly **1** alarm instance, never cleared (deadband 2 K)
+- [ ] **Chatter test:** a value oscillating ±1 K around 120 °C for 2 h → exactly **1** alarm instance, never cleared (deadband 2 K). Run at alarm severity with a slow (20-min) oscillation as well as the 1-min one, plus a deadband-0 control that does chatter [revised 28 Nov]
 - [ ] **Spike test:** one 1-minute sample at 135 °C → **0** alarms (5-min on-delay)
 - [ ] **Lifecycle test:** raise → ack → clear → NORMAL. Raise → clear before ack → RTN_UNACK → ack → NORMAL. Every transition is emitted once
 - [ ] **Escalation test:** 112 → 125 °C → one instance, severity warning → alarm, state back to ACTIVE_UNACK even if acked at warning
@@ -187,7 +187,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] **Idempotency:** replay the entire seeded frame stream a second time → telemetry/DGA row counts unchanged, `telemetry_15m` values unchanged (checksum), `duplicates` = number of frames
 - [ ] **Reorder:** feed seq 1, 3, 2 within 2 s → the model applies 1, 2, 3 (spy on the apply order). `reordered = 1`
 - [ ] **Late:** feed seq 10…20, then 15 again with different values → stored row unchanged (PK wins). Feed an unseen-but-old seq (gap filled after timeout) → row `arrival='late'`, `hotspot_model_c IS NULL`, no alarm transitions
-- [ ] **Outage:** 20 sim-min outage → `COMMS.STALE` raised + HI restricted. Flush → rows `arrival='buffered'`, alarms raised during the flush have `retrospective=1`, stale clears
+- [ ] **Outage (at ×60; at ×3600 a 20-min outage never goes stale):** 20 sim-min outage → `COMMS.STALE` raised + HI restricted. Flush → rows `arrival='buffered'`, alarms raised during the flush have `retrospective=1`, stale clears
 - [ ] **Validation:** `load_pu = 5` → rejected, counter++, nothing stored
 - [ ] **Seed:** `seed_ms ≤ 200` on your laptop (log it). Row counts ≈ §3.2 table. Seeded day −21 contains `THERM.HS` alarm transitions
 - [ ] **API integration:** POST `ARCING` scenario at ×3600 → within 5 wall-s, `GET /alarms?state=active` contains `DGA.C2H2` with an explanation citing IEEE C57.104
@@ -229,7 +229,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 **Checklist**
 - [ ] Alarm table (§9.5): Active/History tabs, sort order, severity badge (icon + text), UNACK bold, expand row → evidence/codes/recommendation, Ack button (optimistic, rolled back on 409/500), `backfilled` tag, recommendation action with a confirm popover
 - [ ] Playback: toggle, banner `PLAYBACK MODE — Viewing <ts> | n new live events | Return to Live`, scrubber with range presets and markers from `/events`, debounced `/playback/state?at=`, play ▶ at 1 h/s, chart cursor. `L` key returns to Live
-- [ ] Simulator drawer: scenario cards (inject/clear, severity), chaos toggles + outage button, live ingest counters, control actions, speed duplicate. Labelled "Simulation — not part of operator view"
+- [ ] Simulator drawer: scenario cards (inject/clear, severity), chaos toggles + outage button (the outage demo must run at ×60: at ×3600 a 20-min outage never goes stale), live ingest counters, control actions, speed duplicate. Labelled "Simulation — not part of operator view"
 
 **Verification criteria**
 - [ ] Ack flow end to end: UNACK → ACK reflected in the table, the badge count and `alarm_events` (`GET /events`)
@@ -284,7 +284,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 2. (0:30) Inject **cooling degradation** → residual grows → `COOL.RESIDUAL` alarm with explanation → recommendation "derate to 0.77 pu" → apply → hot spot falls. *"The twin inferred a fault no sensor reports."*
 3. (1:30) ×3600, inject **thermal fault** → rate alarms → Duval trajectory T1 → T2 → T3 → HI drops to Poor with principal finding and codes.
 4. (2:15) **Arcing** → C₂H₂ critical → HI capped ≤ 30 (show why: worst-case override).
-5. (2:45) **Chaos + outage** → stale, HI restricted → flush → backfilled rows, ingest counters show duplicates/late handled.
+5. (2:45) **Chaos + outage, at ×60** → stale, HI restricted → flush → backfilled rows, ingest counters show duplicates/late handled.
 6. (3:15) **Playback** to day −21 overload: banner, scrubber markers, alarms active at that time. Return to Live.
 7. (3:40) Close on the architecture diagram + "what production would add."
 

@@ -162,6 +162,7 @@
       "consecutiveRisePpm": { "value": 1, "src": "design" },
       "absoluteAbovePpm": { "value": 3, "src": "design" }
     },
+    "c2h2RisingPpmPerDay": { "value": 0.25, "src": "design" },
     "paperInvolvement": {
       "co2CoBelow": { "value": 3, "src": "check" },
       "coRisingAbovePpmPerDay": { "value": 10, "src": "design" },
@@ -247,7 +248,8 @@
       "futureToleranceS": { "value": 5, "src": "design" }
     },
     "spike": {
-      "maxDeltaKPerMin": { "value": 5, "src": "design" }
+      "maxDeltaKPerMin": { "value": 5, "src": "design" },
+      "rebaselineSamples": { "value": 5, "src": "design" }
     },
     "stuck": {
       "windowSamples": { "value": 30, "src": "design" },
@@ -294,6 +296,8 @@
         "input": "% of window with load above overPu",
         "windowDays": { "value": 7, "src": "design" },
         "overPu": { "value": 1.0, "src": "design" },
+        "maxSampleGapS": { "value": 60, "src": "design" },
+        "bucketMin": { "value": 1, "src": "design" },
         "s4": { "op": "lte", "limit": { "value": 0, "src": "design" } },
         "s3": { "op": "lt", "limit": { "value": 5, "src": "design" } },
         "s2": { "op": "lt", "limit": { "value": 15, "src": "design" } },
@@ -387,7 +391,7 @@
         ],
         "deadband": null,
         "onDelay": { "unit": "samples", "amount": { "value": 1, "src": "design" } },
-        "offDelay": { "unit": "samples", "amount": { "value": 2, "src": "design" } },
+        "offDelay": { "unit": "samples", "amount": { "value": 6, "src": "design" } },
         "standardRef": {
           "id": "IEEE C57.104-2019",
           "clause": "status logic (L1/L3 proxy bands)",

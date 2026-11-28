@@ -218,6 +218,8 @@ const dga = z.strictObject({
     }),
   }),
   c2h2Rule: z.strictObject({ consecutiveRisePpm: tagged, absoluteAbovePpm: tagged }),
+  /** HI DGA score 0: C₂H₂ > L4 and 24 h OLS slope > this (ppm/day). DECISIONS 28 Nov. */
+  c2h2RisingPpmPerDay: tagged,
   paperInvolvement: z.strictObject({
     co2CoBelow: tagged,
     coRisingAbovePpmPerDay: tagged,
@@ -285,7 +287,8 @@ const quality = z.strictObject({
     co2Ppm: range,
     futureToleranceS: tagged,
   }),
-  spike: z.strictObject({ maxDeltaKPerMin: tagged }),
+  /** Spike: |Δθ| vs the last non-spike sample > maxDeltaKPerMin × max(1, dtMin); re-baseline after N. */
+  spike: z.strictObject({ maxDeltaKPerMin: tagged, rebaselineSamples: tagged }),
   stuck: z.strictObject({ windowSamples: tagged, minLoadChangePu: tagged }),
   stale: z.strictObject({
     periodMultiplier: tagged,
@@ -327,7 +330,16 @@ const hi = z
       pd: z.strictObject({ input: z.string(), ...scoreLadder }).superRefine(ascendingScores),
       life: z.strictObject({ input: z.string(), ...scoreLadder }).superRefine(ascendingScores),
       load: z
-        .strictObject({ input: z.string(), windowDays: tagged, overPu: tagged, ...scoreLadder })
+        .strictObject({
+          input: z.string(),
+          windowDays: tagged,
+          overPu: tagged,
+          /** A sample's duration is capped at this gap (s); longer gaps count as missing data. */
+          maxSampleGapS: tagged,
+          /** Bucket width for the bounded-memory 7-day counter. */
+          bucketMin: tagged,
+          ...scoreLadder,
+        })
         .superRefine(ascendingScores),
     }),
     capIfAnyZero: tagged,
