@@ -150,7 +150,7 @@
     },
     "rate": {
       "olsWindowH": { "value": 24, "src": "design" },
-      "olsMinSamples": { "value": 6, "src": "design" },
+      "olsMinSamples": { "value": 12, "src": "design" },
       "limitsPpmPerDay": {
         "h2": { "value": 10, "src": "design" },
         "ch4": { "value": 8, "src": "design" },

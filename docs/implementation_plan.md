@@ -102,7 +102,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 **Files:** `domain/src/dga.ts`, `duval.ts`, `pd.ts` + tests
 
 **Checklist**
-- [ ] `gasBand(gas, ppm)` (L1–L4 table), `olsSlopePerDay(samples, window=24h)` (needs ≥ 6 samples, else `null`), `c2h2Check(prev, cur)`
+- [ ] `gasBand(gas, ppm)` (L1–L4 table), `olsSlopePerDay(samples, window=24h)` (needs ≥ 12 samples, else `null`) [revised 28 Nov, OLS cold-start fix], `c2h2Check(prev, cur)`
 - [ ] `dgaStatus(sample, rates)` → 1 | 2 | 3 per §4.4
 - [ ] `duvalClassify(ch4, c2h4, c2h2)`, `duvalXY`, exported `DUVAL_ZONES` polygons (shared with the web app)
 - [ ] `duvalGate(status, rateExceeded, sum)`. `incrementalGases(current, baselineMedian)`. Episode open/close logic
@@ -161,9 +161,9 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 
 **Verification criteria**
 - [ ] Determinism: two runs with seed 42 for 3 sim-days produce byte-identical frame streams (hash compare)
-- [ ] A normal 3-day run → plant (measured) peak θh ≈ 95.5 °C ± 2 (noise, 65/50 °C fan controller), with **zero alarms** once wired to the engine [revised 28 Nov, independent re-implementation]
-- [ ] `THERMAL_FAULT` at **20 ppm/day**, ×3600, for 5 sim-days → the incremental Duval sequence visits **T1 → T2 → T3** in order
-- [ ] `ARCING` → first DGA sample after onset triggers `DGA.C2H2` and Duval D2
+- [ ] A normal 3-day run (65/50 °C fan controller): (a) noise off → plant peak θh **95.45 ± 0.2 °C**; (b) 100-seed sweep with noise on → **zero alarms of warning severity or above on every seed** [revised 28 Nov]
+- [ ] `THERMAL_FAULT` at **20 ppm/day**, ×3600, for 5 sim-days → the incremental Duval sequence visits **T1 → T2 → T3** in order; noise-free T2 at day 1.42, T3 at day 3.79 (±0.05 d) [revised 28 Nov]
+- [ ] `ARCING` → `DGA.C2H2` critical and Status 3 at the first sample after onset; gated Duval D2 at the second sample (+2 h), because of the 2-sample gate on-delay; HI DGA factor 0 and HI ≤ 30 (Very Poor) by +2 h [revised 28 Nov]
 - [ ] `COOLING_DEGRADATION` sev 1.0 at ~85 MVA → `COOL.RESIDUAL` alarm between 40 and 55 sim-min after onset
 - [ ] Chaos with `dupRate = 1.0` → every frame arrives twice (counter check in P5)
 
@@ -189,7 +189,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] **Late:** feed seq 10…20, then 15 again with different values → stored row unchanged (PK wins). Feed an unseen-but-old seq (gap filled after timeout) → row `arrival='late'`, `hotspot_model_c IS NULL`, no alarm transitions
 - [ ] **Outage (at ×60; at ×3600 a 20-min outage never goes stale):** 20 sim-min outage → `COMMS.STALE` raised + HI restricted. Flush → rows `arrival='buffered'`, alarms raised during the flush have `retrospective=1`, stale clears
 - [ ] **Validation:** `load_pu = 5` → rejected, counter++, nothing stored
-- [ ] **Seed:** `seed_ms ≤ 200` on your laptop (log it). Row counts ≈ §3.2 table. Seeded day −21 contains `THERM.HS` alarm transitions
+- [ ] **Seed:** `seed_ms ≤ 200` on your laptop (log it). If over, relax to ≤ 1 s with a logged reason; never cut alarm history [revised 28 Nov]. Row counts ≈ §3.2 table. Seeded day −21 contains `THERM.HS` alarm transitions
 - [ ] **API integration:** POST `ARCING` scenario at ×3600 → within 5 wall-s, `GET /alarms?state=active` contains `DGA.C2H2` with an explanation citing IEEE C57.104
 - [ ] **SSE manual check:** `curl -N localhost:3000/api/v1/stream` shows `snapshot` then 1 Hz `tick`. Kill and reconnect with `-H "Last-Event-ID: <n>"` → missed events replayed
 - [ ] `/telemetry` over 30 d returns ≤ 1,500 points with avg/min/max. Over 1 h returns 1-s or 5-s buckets

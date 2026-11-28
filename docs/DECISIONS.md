@@ -30,7 +30,7 @@ Dated entries: what was chosen, what was rejected, and why. Section references (
 
 ## 28 Nov 2026: THERMAL_FAULT stage timing 1.0 / 0.75 sim-day, then open-ended
 
-- **Chosen:** Stage 1 (CH₄:C₂H₄:C₂H₂ = 85:13:2) lasts 1.0 sim-day and stage 2 (60:38:2) lasts 0.75 sim-day. Stage 3 (25:72:3) then continues until the fault is cleared. `sim.scenarios.THERMAL_FAULT.stage1Days = 1.0`, `stage2Days = 0.75`. The old `rampDays` was removed. Expected outcomes (T2 at ~day 1.46, T3 at ~day 3.83) belong in the P4 scenario test, not in config.
+- **Chosen:** Stage 1 (CH₄:C₂H₄:C₂H₂ = 85:13:2) lasts 1.0 sim-day and stage 2 (60:38:2) lasts 0.75 sim-day. Stage 3 (25:72:3) then continues until the fault is cleared. `sim.scenarios.THERMAL_FAULT.stage1Days = 1.0`, `stage2Days = 0.75`. The old `rampDays` was removed. Expected outcomes (T2 at ~day 1.46, T3 at ~day 3.83; [revised 28 Nov: 1.42 / 3.79, see "P4 spec clarifications"]) belong in the P4 scenario test, not in config.
 - **Rejected:** Equal thirds over the 5-day ramp.
 - **Why:** I simulated incremental Duval with the plant's gas loss λ = 1/60 day⁻¹. Equal thirds end at 41 % C₂H₄ (T2), so the trajectory never reaches T3 and the P4 criterion "T1 → T2 → T3" cannot pass. With 1 / 0.75 / rest, the trajectory reaches T2 at day 1.46 and T3 at day 3.83, and ends at 55 % C₂H₄. This needs severity ≥ 10 ppm/day so the incremental sum reaches the 10 ppm Duval gate inside stage 1. The default is 20 ppm/day. (§5, §4.4)
 
@@ -336,3 +336,54 @@ Dated entries: what was chosen, what was rejected, and why. Section references (
    - P5 may need the documented fallback (alarm evaluation for the last 7 days only) or more optimisation.
 
 - (§3.2, §5, P4 criteria)
+
+## 28 Nov 2026: P4 spec clarifications (user decisions on the four P4 findings)
+
+All four are **user decisions**, made on the AI's findings above.
+
+1. **ARCING criterion reworded; the gate is not bypassed [revised].**
+   - New criterion: "`DGA.C2H2` critical and Status 3 at the first sample after onset; gated Duval D2 at the second sample (+2 h), because of the 2-sample gate on-delay."
+   - Detection is immediate and diagnosis follows, per IEC 60599.
+   - **Rejected:** letting a C₂H₂ rise bypass the gate on-delay.
+   - **Test:** keeps the +2 h gated-D2 assertion, and adds (a) `DGA.C2H2` raising on the first post-onset sample and (b) the HI DGA factor reaching 0 with HI ≤ 30 (Very Poor) by +2 h.
+   - **Measured:** +1 h: Status 3, gate closed, HI 72.2. +2 h: gated D2, HI 30.0 (Very Poor), raw 44.4, capped.
+   - The core has no HI snapshot yet (P5), so the test computes the HI with `computeHealthIndex` from the core's outputs at +2 h. Those outputs are the gated DGA result and the 24 h max hot spot. PD, life and load are left unknown, which cannot lift the cap.
+   - Architecture §5 and the plan's P4 line are updated.
+2. **Normal-run peak check split [revised].** The single-seed 95.5 ± 2 °C check is replaced by two checks:
+   - (a) noise off: plant peak **95.45 ± 0.2 °C**;
+   - (b) a 100-seed sweep with noise on: **zero alarms of warning severity or above on every seed** (DGA status also 1 on every sample).
+   - No noise parameter was changed.
+   - **Sweep, seeds 1–100** (measured FO peak, after the OLS fix below): p5 96.02 / median 98.30 / p95 100.57 / min 95.36 / max 101.95 °C.
+   - **Info alerts:** 42 in total, on 26 of 100 seeds, at most 2 per seed (`LOAD.OVER` ×21, `THERM.HS` ×21). Warnings and above: 0.
+   - Before the OLS fix, 3 seeds raised a warning (see the next entry).
+   - These figures replace the 100-seed numbers in the findings entry above, which came from a plant-only sweep.
+3. **THERMAL_FAULT T2/T3 restated as 1.42 / 3.79 d [revised].**
+   - These are the first hourly samples after the analytic crossings at hours 33.2 and 90.5. The tolerance stays ±0.05 d.
+   - **Measured, noise-free:** T1 0.542, T2 1.417, T3 3.792 d. Seed 42: 0.500 / 1.375 / 3.750 d.
+   - Architecture §5 and the plan are updated.
+4. **Seed budget: no action in P4.**
+   - The 7-day alarm fallback (§3.2) **must not** be used. It would drop the day −21 overload alarms that P5's seed check and the P7 playback demo need.
+   - If P5's measured `seed_ms` is over 200 ms, relax the budget to ≤ 1 s with a logged reason. Do not cut history.
+   - This supersedes the "documented fallback" mention in finding 4 above. Architecture §3.2 and the plan's P5 seed line are updated.
+
+- (§3.2, §5, P4, P5)
+
+## 28 Nov 2026: OLS cold-start fix: `dga.rate.olsMinSamples` 6 → 12 (user decision)
+
+- **Cause:**
+  - At cold start the first slope is fitted on 6 hourly points, so its noise is about 8× larger than with a full 24 h window.
+  - In the 100-seed normal sweep, 3 seeds raised a `DGA.STATUS` warning at hour 6: seed 18 C₂H₆ +8.6, seed 44 CO +65.4, seed 56 CO +51.4 ppm/day. Every later sample was back to Status 1.
+  - The P2 1,000-seed sweep only tested full 24 h windows, so it missed this.
+- **Chosen:** `dga.rate.olsMinSamples = 12` (half the window). With 12 points the slope noise is about 2.9× lower than with 6.
+- **Rejected:**
+  - Warming up the test with gas history: P5's day −30 cold start would keep the bug.
+  - A 2-sample on-delay on `DGA.STATUS`: it hides the symptom and delays real detection.
+- **Trade-off:** for 12 sim-hours after a cold start or a DGA outage there are no rate alarms. Level bands and the C₂H₂ check still work. This is listed in the README limitations.
+- **Note:** the key counts samples, so it assumes hourly DGA. Revisit it if `sim.clock.dgaPeriodMin` changes.
+- **Verification:**
+  - **New P2 cold-start sweep:** 1,000 seeds at background. Each seed's window fills from n = 12 to 24 hourly samples, and every partial window is evaluated. Result: **0 exceedances for every gas**.
+  - **Worst slope as a fraction of the limit** (it occurs at n = 12): H₂ 0.306, CH₄ 0.250, C₂H₆ 0.312, C₂H₄ 0.185, **CO 0.583**. All are below the 80 % stop line.
+  - **Re-checked:** the full-window sweeps (background and L3 edge, both 0), the THERMAL_FAULT alarm budget, and the P4 Duval T1 → T2 → T3 timing (unchanged: first gated zone at day 0.542 noise-free / 0.500 seed 42, T2/T3 1.417 / 3.792 d). The 100-seed normal sweep now has 0 warnings or above.
+  - **Test change:** the units test used 10 samples, now below the minimum, so it uses a full 24 h window. Its expected value is unchanged.
+  - Architecture §4.4 (rates, CO rising), the plan's P2 line and the CLAUDE.md trap table now say ≥ 12.
+- (§4.4, P2, P4)

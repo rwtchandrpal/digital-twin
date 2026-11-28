@@ -53,7 +53,7 @@ docs/             architecture.md, implementation_plan.md, DECISIONS.md, brief.m
 | Thermal Euler | Using `dt` in seconds against τ in minutes. Initialising θo at ambient instead of steady state |
 | Two-stage cooling | Oil eqn uses the active stage (S_stage, τo). Winding gradient always uses K = S/100 MVA. Switching stage must not reset state |
 | Duval | `<` vs `≤` on boundaries. Swapped x/y projection. Running Duval on healthy gas (must be gated) |
-| DGA rates | Slope = 24 h OLS (≥ 6 samples), not consecutive difference |
+| DGA rates | Slope = 24 h OLS (≥ 12 samples), not consecutive difference |
 | Alarms | On/off delays in **sim** time. Deadband on clear. Escalation re-arms UNACK. Late frames never raise alarms |
 | better-sqlite3 | It is **synchronous**, so there is no `await db.run()`. Use `info.changes` after `ON CONFLICT DO NOTHING` |
 | Express 5 | Async errors propagate natively, so don't add `express-async-errors` |

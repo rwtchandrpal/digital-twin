@@ -141,7 +141,7 @@ describe('olsSlopePerDay: 24 h least-squares slope (§4.4 rates)', () => {
   it('units: +1 ppm per hour = +24 ppm/day (ms timestamps → per day)', () => {
     expectWithin(
       olsSlopePerDay(
-        series(10, (d) => d * 24),
+        series(dga.rate.olsWindowH, (d) => d * 24), // a full window (10 points < olsMinSamples)
         rate,
       ),
       24,
@@ -158,6 +158,9 @@ describe('olsSlopePerDay: 24 h least-squares slope (§4.4 rates)', () => {
   });
 
   it(`< olsMinSamples (${rate.olsMinSamples}) samples in the window → null; exactly that many → a number`, () => {
+    // 12 hourly samples [revised 28 Nov, OLS cold-start fix; was 6]: the first slope after a cold
+    // start or a DGA outage needs half a window of points (DECISIONS 28 Nov).
+    expect(rate.olsMinSamples).toBe(12);
     const n = rate.olsMinSamples;
     expect(
       olsSlopePerDay(
@@ -288,6 +291,41 @@ describe('noise sweep, 1,000 seeds: σ = sim.noise.dgaRelSigma (P2 spec clarific
     // eslint-disable-next-line no-console -- the background rates are reported for review (P2 spec)
     console.info('[P2 sweep] false-exceedance rate at background:', report);
     for (const [gas, r] of Object.entries(report)) expect(r, gas).toBe(0);
+  });
+
+  it('cold start at background: windows of n = olsMinSamples…24 hourly samples, zero exceedances [28 Nov]', () => {
+    // Each seed is one cold start: the window fills from olsMinSamples to a full 24 h, and every
+    // partial window is an evaluation (the case the full-window sweep above missed).
+    const worst: Record<string, number> = {};
+    const worstAtMin: Record<string, number> = {};
+    const hits: Record<string, number> = {};
+    for (const gas of RATED) {
+      const limit = dga.rate.limitsPpmPerDay[gas];
+      worst[gas] = -Infinity;
+      worstAtMin[gas] = -Infinity;
+      hits[gas] = 0;
+      for (let seed = 1; seed <= SEEDS; seed++) {
+        const rng = mulberry32(seed * 7919 + RATED.indexOf(gas));
+        const s = series(n, () => noisyPpm(cfg, BG[gas], rng));
+        for (let k = dga.rate.olsMinSamples; k <= n; k++) {
+          const frac = must(olsSlopePerDay(s.slice(0, k), dga.rate), `${gas} slope`) / limit;
+          if (frac > 1) hits[gas] = (hits[gas] ?? 0) + 1;
+          worst[gas] = Math.max(worst[gas] ?? -Infinity, frac);
+          if (k === dga.rate.olsMinSamples)
+            worstAtMin[gas] = Math.max(worstAtMin[gas] ?? -Infinity, frac);
+        }
+      }
+    }
+    const fmt = (r: Record<string, number>) =>
+      Object.fromEntries(Object.entries(r).map(([g, v]) => [g, Number(v.toFixed(3))]));
+    // eslint-disable-next-line no-console -- worst slope / limit is reported for review (28 Nov)
+    console.info(
+      '[P2 cold-start sweep] worst slope / limit, all n:',
+      fmt(worst),
+      'at n = min:',
+      fmt(worstAtMin),
+    );
+    for (const gas of RATED) expect(hits[gas], gas).toBe(0);
   });
 
   it('at each gas’s L3 lower edge: per-evaluation false-exceedance rate ≤ 1 % (reported)', () => {

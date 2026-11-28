@@ -4,14 +4,19 @@
  * DGA → status / rates / gate / incremental Duval → alarms). No ingest transport, no DB (P5).
  *
  * Expected values (implementation_plan P4, DECISIONS 28 Nov):
- *  - normal 3 days: plant measured peak θh 95.5 ± 2 °C, 0 alarms of warning severity or above;
- *  - THERMAL_FAULT 20 ppm/day, ×3600, 5 days: incremental Duval T1 → T2 → T3, T2 ≈ day 1.46,
- *    T3 ≈ day 3.83 (noise-free run, ±0.05 d ≈ 1 hourly sample); DGA.C2H2 not asserted absent;
- *  - ARCING: first DGA sample after onset raises DGA.C2H2 (critical) and Duval is D2;
+ *  - normal 3 days [revised 28 Nov]: noise-free plant peak θh 95.45 ± 0.2 °C; with noise, a
+ *    100-seed sweep has 0 alarms of warning severity or above on every seed;
+ *  - THERMAL_FAULT 20 ppm/day, ×3600, 5 days: incremental Duval T1 → T2 → T3, T2 at day 1.42,
+ *    T3 at day 3.79 [revised 28 Nov] (noise-free run, ±0.05 d ≈ 1 hourly sample); DGA.C2H2 not
+ *    asserted absent;
+ *  - ARCING [revised 28 Nov]: DGA.C2H2 critical and Status 3 at the first sample after onset;
+ *    gated Duval D2 at the second sample (+2 h, 2-sample gate on-delay); HI DGA factor 0 and
+ *    HI ≤ 30 (Very Poor) by +2 h;
  *  - COOLING_DEGRADATION sev 1.0 at 85 MVA: COOL.RESIDUAL raises 40–55 sim-min after onset.
  */
 import { describe, expect, it } from 'vitest';
 import {
+  computeHealthIndex,
   pdBaseline,
   type AlarmEvent,
   type DuvalZone,
@@ -69,44 +74,77 @@ function rig(cfg: TxConfig, opts: Partial<SimulatorOptions> & { pdBaselinePc?: n
   return { sim, core, edge, dga };
 }
 
-describe('normal operation, 3 sim-days, seed 42, ×60 (65/50 °C fan controller)', () => {
-  it('plant measured peak θh 95.5 ± 2 °C and zero alarms of warning severity or above', () => {
-    const cfg = config();
-    // PD baseline (§4.5 is learned at boot in P5): learn it here from the first day of the run.
-    const warm = rig(cfg, {});
-    warm.sim.runFor(MS_PER_DAY);
-    const base = pdBaseline(
-      warm.edge.map((f) => ({ tsMs: f.eventTs, pdMaxPc: f.ch.pd_max_pc })),
-      MON_T0_MS,
-      MON_T0_MS + MS_PER_DAY,
-      cfg.pd.baseline.meanWindowH * MS_PER_HOUR,
-    );
-    expect(base).not.toBeNull();
+/** 3-day normal run for one seed, with the PD baseline learned from a 1-day warm-up (§4.5). */
+function normalRun(cfg: TxConfig, seed: number) {
+  const warm = rig(cfg, { seed });
+  warm.sim.runFor(MS_PER_DAY);
+  const base = pdBaseline(
+    warm.edge.map((f) => ({ tsMs: f.eventTs, pdMaxPc: f.ch.pd_max_pc })),
+    MON_T0_MS,
+    MON_T0_MS + MS_PER_DAY,
+    cfg.pd.baseline.meanWindowH * MS_PER_HOUR,
+  );
+  expect(base).not.toBeNull();
+  const r = rig(cfg, { seed, pdBaselinePc: base });
+  r.sim.runFor(3 * MS_PER_DAY);
+  const peak = Math.max(...r.edge.map((f) => f.ch.hotspot_fo_c));
+  const alarms = annunciations(r.core.events);
+  const info = r.core.events.filter((e) => e.transition === 'RAISE' && e.severity === 'info');
+  return { r, peak, alarms, info };
+}
 
-    const r = rig(cfg, { pdBaselinePc: base });
-    r.sim.runFor(3 * MS_PER_DAY);
-    const peak = Math.max(...r.edge.map((f) => f.ch.hotspot_fo_c));
-    const events = r.core.events;
-    const alarms = annunciations(events);
-    const info = events.filter((e) => e.transition === 'RAISE' && e.severity === 'info');
+const quantile = (sorted: readonly number[], q: number): number => {
+  // Linear interpolation between order statistics (type 7).
+  const h = (sorted.length - 1) * q;
+  const lo = Math.floor(h);
+  const a = at(sorted, lo);
+  return lo + 1 < sorted.length ? a + (h - lo) * (at(sorted, lo + 1) - a) : a;
+};
+
+describe('normal operation, 3 sim-days, 100-seed sweep with noise, ×60 [revised 28 Nov]', () => {
+  it('zero alarms of warning severity or above on every seed (1–100)', () => {
+    const cfg = config();
+    const peaks: number[] = [];
+    const infoCounts: number[] = [];
+    const infoRules = new Map<string, number>();
+    const failures: string[] = [];
+    const statusNotes: string[] = [];
+    for (let seed = 1; seed <= 100; seed++) {
+      const { r, peak, alarms, info } = normalRun(cfg, seed);
+      peaks.push(peak);
+      infoCounts.push(info.length);
+      for (const e of info) infoRules.set(e.ruleId, (infoRules.get(e.ruleId) ?? 0) + 1);
+      if (alarms.length > 0)
+        failures.push(`seed ${seed}: ${alarms.map((e) => `${e.ruleId}@${e.severity}`).join(', ')}`);
+      const nonNormal = r.dga.filter((d) => d.out.status !== 1);
+      if (nonNormal.length > 0)
+        statusNotes.push(
+          `seed ${seed}: ${nonNormal.length} DGA samples with status ≠ 1 (${nonNormal
+            .map((d) => `${d.out.status}@${(d.frame.eventTs - MON_T0_MS) / MS_PER_HOUR}h`)
+            .join(', ')})`,
+        );
+    }
+    const sorted = [...peaks].sort((a, b) => a - b);
+    const seedsWithInfo = infoCounts.filter((n) => n > 0).length;
     report(
-      `[normal 3 d] peak FO θh ${peak.toFixed(2)} °C, model peak ${Math.max(...r.core.history.map((h) => h.model.hotSpotC)).toFixed(2)} °C, ` +
-        `max |residual| ${Math.max(...r.core.history.map((h) => Math.abs(h.residualK ?? 0))).toFixed(2)} K, ` +
-        `alarms ${alarms.length}, info alerts ${info.length} (${info.map((e) => e.ruleId).join(', ') || 'none'})`,
+      `[normal 3 d, seeds 1–100] peak FO θh p5 ${quantile(sorted, 0.05).toFixed(2)} / ` +
+        `median ${quantile(sorted, 0.5).toFixed(2)} / p95 ${quantile(sorted, 0.95).toFixed(2)} / ` +
+        `min ${at(sorted, 0).toFixed(2)} / max ${at(sorted, sorted.length - 1).toFixed(2)} °C; ` +
+        `info alerts total ${infoCounts.reduce((a, b) => a + b, 0)} on ${seedsWithInfo} seeds, ` +
+        `max per seed ${Math.max(...infoCounts)} (${[...infoRules].map(([k, v]) => `${k} ×${v}`).join(', ') || 'none'}); ` +
+        `warning+ failures ${failures.length}; DGA status ≠ 1: ${statusNotes.join('; ') || 'none'}`,
     );
-    expect(Math.abs(peak - 95.5)).toBeLessThanOrEqual(2);
-    expect(alarms.map((e) => `${e.ruleId}@${e.severity}`)).toEqual([]);
-    expect(r.dga).toHaveLength(72);
-    expect(r.dga.every((d) => d.out.status === 1)).toBe(true);
-  });
+    expect(failures).toEqual([]);
+    expect(statusNotes).toEqual([]);
+  }, 300_000);
 });
 
 describe('normal operation, noise-free plant (architecture §4.1 table)', () => {
-  it('plant peak θh with the 65/50 °C controller over 3 weekdays = 95.5 °C (±0.2, the P1 tolerance)', () => {
+  it('plant peak θh with the 65/50 °C controller over 3 weekdays = 95.45 °C (±0.2) [revised 28 Nov]', () => {
     const r = rig(noiseFreeConfig(), {});
     r.sim.runFor(3 * MS_PER_DAY);
     const peak = Math.max(...r.edge.map((f) => f.ch.hotspot_fo_c));
-    expect(Math.abs(peak - 95.5)).toBeLessThanOrEqual(0.2);
+    expect(Math.abs(peak - 95.45)).toBeLessThanOrEqual(0.2);
     expect(annunciations(r.core.events)).toEqual([]);
   });
 });
@@ -137,14 +175,14 @@ describe('THERMAL_FAULT 20 ppm/day, ×3600, 5 sim-days after onset', () => {
     return { r, rec, zoned, first };
   }
 
-  it('noise-free: T1 → T2 → T3 in order, T2 at day 1.46 ± 0.05, T3 at day 3.83 ± 0.05', () => {
+  it('noise-free: T1 → T2 → T3 in order, T2 at day 1.42 ± 0.05, T3 at day 3.79 ± 0.05 [revised 28 Nov]', () => {
     const { zoned, first } = thermalFault(noiseFreeConfig());
     report(
       `[thermal fault, noise-free] first T1 ${first('T1')?.toFixed(3)} d, T2 ${first('T2')?.toFixed(3)} d, T3 ${first('T3')?.toFixed(3)} d`,
     );
     expect(runs(zoned.map((z) => z.zone))).toEqual(['T1', 'T2', 'T3']);
-    expect(Math.abs((first('T2') ?? NaN) - 1.46)).toBeLessThanOrEqual(0.05);
-    expect(Math.abs((first('T3') ?? NaN) - 3.83)).toBeLessThanOrEqual(0.05);
+    expect(Math.abs((first('T2') ?? NaN) - 1.42)).toBeLessThanOrEqual(0.05);
+    expect(Math.abs((first('T3') ?? NaN) - 3.79)).toBeLessThanOrEqual(0.05);
   });
 
   it('seed 42 with noise: first visits are T1, then T2, then T3 (in that order)', () => {
@@ -168,7 +206,7 @@ describe('THERMAL_FAULT 20 ppm/day, ×3600, 5 sim-days after onset', () => {
 });
 
 describe('ARCING (default magnitude), ×3600', () => {
-  it('first DGA sample after onset raises DGA.C2H2 (critical); Duval reads D2', () => {
+  it('DGA.C2H2 critical + Status 3 at the first sample; gated Duval D2 at +2 h; HI ≤ 30 by +2 h [revised 28 Nov]', () => {
     const cfg = config();
     const r = rig(cfg, { speed: 3600 });
     r.sim.runFor(8 * MS_PER_DAY); // ends exactly on a DGA sample
@@ -187,6 +225,47 @@ describe('ARCING (default magnitude), ×3600', () => {
     expect(s1.out.duvalUngatedZone).toBe('D2');
     expect(s2.out.duval.incremental?.zone).toBe('D2');
     expect(s2.out.duval.cumulative.zone).toBe('D2');
+    expect(s2.out.zone).toBe('D2');
+    expect(s2.out.status).toBe(3);
+    expect(s2.frame.eventTs - rec.tsStart).toBe(2 * MS_PER_HOUR);
+
+    // (b) HI at +2 h. The core has no HI snapshot yet (P5), so the index is computed here from
+    // the core's outputs at that instant: the gated DGA result and the 24 h max hot spot. PD,
+    // life and load are left unknown (excluded + restricted), which cannot lift the cap.
+    if (s2.frame.kind !== 'dga') throw new Error('expected a DGA frame');
+    const t2 = s2.frame.eventTs;
+    const hs24 = r.core.history
+      .filter((h) => h.tsMs > t2 - cfg.hi.scores.thermal.windowH * MS_PER_HOUR && h.tsMs <= t2)
+      .map((h) => h.hotSpotC);
+    const hiAt = (d: (typeof after)[number]) => {
+      if (d.frame.kind !== 'dga') throw new Error('expected a DGA frame');
+      return computeHealthIndex(
+        {
+          dga: {
+            status: d.out.status,
+            duvalZone: d.out.zone,
+            c2h2Ppm: d.frame.ppm.c2h2,
+            c2h2SlopePerDay: null,
+          },
+          maxHotSpot24hC: Math.max(...hs24),
+          pdRatio: null,
+          lifeConsumedPct: null,
+          loadAbovePct7d: null,
+          restricted: false,
+        },
+        cfg,
+      );
+    };
+    const hi2 = hiAt(s2);
+    report(
+      `[arcing] +1 h: status ${s1.out.status}, gated zone ${s1.out.zone ?? 'none'}, HI ${hiAt(s1).hi}; ` +
+        `+2 h: zone ${s2.out.zone}, HI ${hi2.hi} (${hi2.band}), raw ${hi2.hiRaw?.toFixed(1)}`,
+    );
+    expect(hi2.factors.find((f) => f.factor === 'dga')?.score).toBe(0);
+    expect(hi2.capped).toBe(true);
+    expect(hi2.hi).not.toBeNull();
+    expect(hi2.hi ?? Infinity).toBeLessThanOrEqual(30);
+    expect(hi2.band).toBe('Very Poor');
   });
 });
 
