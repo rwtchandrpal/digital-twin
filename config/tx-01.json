@@ -22,7 +22,6 @@
     },
     "serviceYears": { "value": 15, "src": "design" },
     "lifeConsumedAtBootPct": { "value": 28, "src": "design" },
-    "dgaSamplePeriodMin": { "value": 60, "src": "design" },
     "edgeSamplePeriod": "every tick (one frame per physics substep)",
     "operatorId": "operator"
   },
@@ -79,6 +78,20 @@
     "dpNew": { "value": 1000, "src": "design" },
     "dpEndOfLife": { "value": 200, "src": "design" }
   },
+  "forecast": {
+    "horizonMin": { "value": 360, "src": "design" },
+    "recomputeEveryMin": { "value": 15, "src": "design" },
+    "loadChangeTriggerPu": { "value": 0.05, "src": "design" },
+    "limitsC": {
+      "warning": { "setpointOf": { "rule": "THERM.HS", "severity": "warning" } },
+      "alarm": { "setpointOf": { "rule": "THERM.HS", "severity": "alarm" } },
+      "critical": { "setpointOf": { "rule": "THERM.HS", "severity": "critical" } }
+    },
+    "derate": {
+      "limitC": { "setpointOf": { "rule": "THERM.HS", "severity": "warning" } },
+      "toleranceMva": { "value": 0.1, "src": "design" }
+    }
+  },
   "dga": {
     "backgroundPpm": {
       "h2": { "value": 30, "src": "design" },
@@ -90,7 +103,18 @@
       "co2": { "value": 3000, "src": "design" }
     },
     "lossTimeConstantDays": { "value": 60, "src": "design" },
-    "thermalTermOnsetHotSpotC": { "value": 90, "src": "design" },
+    "thermalTerm": {
+      "formula": "f_g = a_g * max(0, hotSpot - onsetHotSpotC) / scaleK  [ppm/day]",
+      "onsetHotSpotC": { "value": 90, "src": "design" },
+      "scaleK": { "value": 10, "src": "design" },
+      "aPpmPerDay": {
+        "ch4": { "value": 0.5, "src": "design" },
+        "c2h6": { "value": 0.3, "src": "design" },
+        "c2h4": { "value": 0.2, "src": "design" },
+        "co": { "value": 5, "src": "design" },
+        "co2": { "value": 30, "src": "design" }
+      }
+    },
     "measurementNoise": {
       "relativePct": { "value": 3, "src": "design" },
       "c2h2FloorPpm": { "value": 0.1, "src": "design" }
@@ -122,6 +146,11 @@
         "l4Above": { "value": 3, "src": "verified" }
       }
     },
+    "bandBoundaryInclusive": {
+      "l2From": true,
+      "l3From": true,
+      "l4Above": false
+    },
     "rate": {
       "olsWindowH": { "value": 24, "src": "design" },
       "olsMinSamples": { "value": 6, "src": "design" },
@@ -137,13 +166,48 @@
       "consecutiveRisePpm": { "value": 1, "src": "design" },
       "absoluteAbovePpm": { "value": 3, "src": "design" }
     },
-    "paperInvolvementCo2CoBelow": { "value": 3, "src": "check" }
+    "paperInvolvement": {
+      "co2CoBelow": { "value": 3, "src": "check" },
+      "coRisingAbovePpmPerDay": { "value": 10, "src": "design" },
+      "coSlope": "dga.rate OLS (olsWindowH, olsMinSamples)",
+      "ratioBasis": "incrementalWhenEpisodeOpen"
+    }
+  },
+  "duval": {
+    "gate": {
+      "minSumPpm": { "value": 10, "src": "design" },
+      "sumBasis": "perPoint",
+      "sumBasisNote": "incremental sum gates the incremental point; cumulative sum gates the cumulative point"
+    },
+    "baseline": {
+      "windowDays": { "value": 7, "src": "design" },
+      "statistic": "median"
+    },
+    "episode": {
+      "openOnStatusAtLeast": { "value": 2, "src": "design" },
+      "openOnRateExceedance": true,
+      "closeAfterNormalH": { "value": 48, "src": "design" },
+      "closeCondition": "status 1 and no rate exceedance for closeAfterNormalH"
+    },
+    "standardRef": {
+      "id": "IEC 60599",
+      "clause": "interpret only abnormal DGA (normal-threshold gate)",
+      "confidence": "check"
+    }
   },
   "pd": {
     "sim": {
       "medianPc": { "value": 20, "src": "design" },
       "logSigma": { "value": 0.4, "src": "design" },
-      "pulseRatePps": { "value": 5, "src": "design" }
+      "pulseRatePps": { "value": 5, "src": "design" },
+      "noiseBurst": {
+        "probPerSimHour": { "value": 0.02, "src": "design" },
+        "durationMin": {
+          "min": { "value": 1, "src": "design" },
+          "max": { "value": 5, "src": "design" }
+        },
+        "pdMaxMultiplier": { "value": 3, "src": "design" }
+      }
     },
     "baseline": {
       "fromDay": { "value": -30, "src": "design" },
@@ -153,6 +217,7 @@
     "ratioMeanWindowH": { "value": 1, "src": "design" }
   },
   "quality": {
+    "temperatureChannels": ["hotspot_fo", "top_oil", "ambient"],
     "rangeBounds": {
       "ambientC": {
         "min": { "value": -40, "src": "design" },
@@ -169,6 +234,10 @@
       "pdMaxPc": {
         "min": { "value": 0, "src": "design" },
         "max": { "value": 100000, "src": "design" }
+      },
+      "pdRatePps": {
+        "min": { "value": 0, "src": "design" },
+        "max": { "value": 10000, "src": "design" }
       },
       "gasPpm": {
         "min": { "value": 0, "src": "design" },
@@ -189,8 +258,8 @@
     },
     "stale": {
       "periodMultiplier": { "value": 3, "src": "design" },
-      "reorderWindowWallS": { "value": 2, "src": "design" },
-      "transportLatencyWallS": { "value": 2, "src": "design" }
+      "transportLatencyWallS": { "value": 2, "src": "design" },
+      "floorFormula": "max(periodMultiplier * period_sim, (buffers.reorderTimeoutWallS + transportLatencyWallS) * speed)"
     }
   },
   "hi": {
@@ -236,10 +305,12 @@
     },
     "capIfAnyZero": { "value": 30, "src": "design" },
     "bands": {
-      "veryGoodFrom": { "value": 85, "src": "check" },
-      "goodFrom": { "value": 70, "src": "check" },
-      "fairFrom": { "value": 50, "src": "check" },
-      "poorFrom": { "value": 30, "src": "check" }
+      "veryPoorMax": { "value": 30, "src": "check" },
+      "poorMax": { "value": 50, "src": "check" },
+      "fairMax": { "value": 70, "src": "check" },
+      "goodMax": { "value": 85, "src": "check" },
+      "upperInclusive": true,
+      "veryGood": "above goodMax"
     }
   },
   "alarms": {
@@ -328,6 +399,7 @@
       },
       {
         "id": "DGA.RATE.<gas>",
+        "instancesFrom": "dga.rate.limitsPpmPerDay",
         "signal": "24 h OLS slope per gas",
         "unit": "ppm/day",
         "op": "gt",
@@ -374,6 +446,7 @@
       },
       {
         "id": "COMMS.STALE.<device>",
+        "instances": ["edge-1", "dga-1"],
         "signal": "no applied frame (quality.stale)",
         "unit": "s",
         "op": "gt",
@@ -386,6 +459,7 @@
       },
       {
         "id": "SENSOR.<channel>",
+        "instancesFrom": "quality.temperatureChannels",
         "signal": "stuck / spike quality bits",
         "unit": "flag",
         "op": "eq",
@@ -399,6 +473,18 @@
     ]
   },
   "sim": {
+    "clock": {
+      "speeds": [
+        { "value": 1, "src": "design" },
+        { "value": 60, "src": "design" },
+        { "value": 600, "src": "design" },
+        { "value": 3600, "src": "design" }
+      ],
+      "defaultSpeed": { "value": 60, "src": "design" },
+      "maxStepSec": { "value": 60, "src": "design" },
+      "dgaPeriodMin": { "value": 60, "src": "design" },
+      "seed": { "value": 42, "src": "design" }
+    },
     "load": {
       "basePu": { "value": 0.4, "src": "design" },
       "morningPeak": {
@@ -423,26 +509,31 @@
       "OVERLOAD": {
         "loadPu": {
           "min": { "value": 1.2, "src": "design" },
-          "max": { "value": 1.5, "src": "design" }
+          "max": { "value": 1.5, "src": "design" },
+          "default": { "value": 1.4, "src": "design" }
         },
         "durationH": {
           "min": { "value": 2, "src": "design" },
-          "max": { "value": 6, "src": "design" }
+          "max": { "value": 6, "src": "design" },
+          "default": { "value": 3, "src": "design" }
         }
       },
       "COOLING_DEGRADATION": {
         "severity": {
           "min": { "value": 0.5, "src": "design" },
-          "max": { "value": 1.0, "src": "design" }
+          "max": { "value": 1.0, "src": "design" },
+          "default": { "value": 1.0, "src": "design" }
         },
         "onafStageMvaLossPerSeverity": { "value": 40, "src": "design" },
+        "tauOBlend": "linear",
+        "tauOBlendNote": "plant tauO = tauO_ONAF + sev * (tauO_ONAN - tauO_ONAF); S_stage,ONAF = ratingOnafMva - loss * sev",
         "fanCmdStillOn": true
       },
       "THERMAL_FAULT": {
-        "rampDays": { "value": 5, "src": "design" },
         "totalRatePpmPerDay": {
-          "min": { "value": 5, "src": "design" },
-          "max": { "value": 20, "src": "design" }
+          "min": { "value": 15, "src": "design" },
+          "max": { "value": 20, "src": "design" },
+          "default": { "value": 20, "src": "design" }
         },
         "stageRatios": [
           {
@@ -461,17 +552,26 @@
             "c2h2": { "value": 3, "src": "design" }
           }
         ],
-        "optionalCoRise": true
+        "stage1Days": { "value": 1.0, "src": "design" },
+        "stage2Days": { "value": 0.75, "src": "design" },
+        "stage3": "open-ended: continues until the fault is cleared",
+        "paperInvolvement": {
+          "enabledByDefault": true,
+          "coPpmPerDay": { "value": 40, "src": "design" },
+          "co2PpmPerDay": { "value": 80, "src": "design" }
+        }
       },
       "ARCING": {
         "durationH": { "value": 6, "src": "design" },
         "c2h2AddPpm": {
           "min": { "value": 10, "src": "design" },
-          "max": { "value": 50, "src": "design" }
+          "max": { "value": 50, "src": "design" },
+          "default": { "value": 30, "src": "design" }
         },
         "h2AddPpm": {
           "min": { "value": 50, "src": "design" },
-          "max": { "value": 200, "src": "design" }
+          "max": { "value": 200, "src": "design" },
+          "default": { "value": 120, "src": "design" }
         },
         "ratio": {
           "ch4": { "value": 15, "src": "design" },
@@ -482,7 +582,8 @@
       "PD_ACTIVITY": {
         "medianMultiplier": {
           "min": { "value": 2, "src": "design" },
-          "max": { "value": 10, "src": "design" }
+          "max": { "value": 10, "src": "design" },
+          "default": { "value": 5, "src": "design" }
         },
         "pulseRateMultiplier": { "value": 5, "src": "design" },
         "h2RatePpmPerDay": {
@@ -505,5 +606,54 @@
       },
       "outageMin": { "value": 20, "src": "design" }
     }
+  },
+  "seed": {
+    "tiers": [
+      {
+        "fromH": { "value": -720, "src": "design" },
+        "toH": { "value": -24, "src": "design" },
+        "stepSec": { "value": 60, "src": "design" },
+        "store": "rollup15m"
+      },
+      {
+        "fromH": { "value": -24, "src": "design" },
+        "toH": { "value": -1, "src": "design" },
+        "stepSec": { "value": 60, "src": "design" },
+        "store": "raw+rollup15m"
+      },
+      {
+        "fromH": { "value": -1, "src": "design" },
+        "toH": { "value": 0, "src": "design" },
+        "stepSec": { "value": 1, "src": "design" },
+        "store": "raw+rollup15m"
+      }
+    ],
+    "rollupBucketMin": { "value": 15, "src": "design" },
+    "healthSnapshotEveryMin": { "value": 15, "src": "design" },
+    "budgetMs": { "value": 200, "src": "design" },
+    "fallbackAlarmEvalLastDays": { "value": 7, "src": "design" },
+    "incidents": [
+      {
+        "type": "OVERLOAD",
+        "day": { "value": -21, "src": "design" },
+        "startHour": { "value": 18, "src": "design" },
+        "endHour": { "value": 21, "src": "design" },
+        "loadPu": { "value": 1.4, "src": "design" }
+      },
+      {
+        "type": "PD_ACTIVITY",
+        "day": { "value": -12, "src": "design" },
+        "startHour": { "value": 2, "src": "design" },
+        "endHour": { "value": 8, "src": "design" },
+        "medianMultiplier": { "value": 4, "src": "design" }
+      }
+    ]
+  },
+  "buffers": {
+    "sseRing": { "value": 600, "src": "design" },
+    "liveChartPoints": { "value": 3600, "src": "design" },
+    "reorderPerDevice": { "value": 600, "src": "design" },
+    "reorderTimeoutWallS": { "value": 2, "src": "design" },
+    "heartbeatS": { "value": 15, "src": "design" }
   }
 }

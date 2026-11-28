@@ -159,7 +159,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 **Verification criteria**
 - [ ] Determinism: two runs with seed 42 for 3 sim-days produce byte-identical frame streams (hash compare)
 - [ ] A normal 3-day run → peak θh ≈ 88.7 °C ± 2 (noise), with **zero alarms** once wired to the engine
-- [ ] `THERMAL_FAULT` at ×3600 for 5 sim-days → the incremental Duval sequence visits **T1 → T2 → T3** in order
+- [ ] `THERMAL_FAULT` at **20 ppm/day**, ×3600, for 5 sim-days → the incremental Duval sequence visits **T1 → T2 → T3** in order
 - [ ] `ARCING` → first DGA sample after onset triggers `DGA.C2H2` and Duval D2
 - [ ] `COOLING_DEGRADATION` sev 1.0 at ~85 MVA → `COOL.RESIDUAL` alarm between 40 and 55 sim-min after onset
 - [ ] Chaos with `dupRate = 1.0` → every frame arrives twice (counter check in P5)

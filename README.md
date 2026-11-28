@@ -20,4 +20,6 @@ _"A digital shadow of one transformer with model-based inference and a simulated
 
 ## Limitations
 
+- Slower faults are detected later and may first be classified in T2.
+
 ## What production would change

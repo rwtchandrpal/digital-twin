@@ -27,3 +27,39 @@ Dated entries: what was chosen, what was rejected, and why. Section references (
 - **Chosen:** IEC 60076-7 differential model in which the oil equation uses the active cooling stage (ONAN: 60 MVA, τo 210 min; ONAF: 100 MVA, τo 150 min). The winding-gradient terms always use K = S / 100 MVA, because internal oil flow is "ON" in both stages. A fan failure therefore changes only the oil-side parameters.
 - **Rejected:** The AI's first draft, which also scaled the winding gradient with the cooling stage.
 - **Why:** Re-simulating the first draft gave a +24 K hot-spot jump within 15 min of a fan failure, which is unphysical. With oil-side-only loss, the residual grows to 7.1 K @ 15 min, 19.7 K @ 60 min and 40.6 K @ 240 min [✓ calc]. That is a gradual, detectable signal that drives `COOL.RESIDUAL`. (§4.1)
+
+## 28 Nov 2026: THERMAL_FAULT stage timing 1.0 / 0.75 sim-day, then open-ended
+
+- **Chosen:** Stage 1 (CH₄:C₂H₄:C₂H₂ = 85:13:2) lasts 1.0 sim-day and stage 2 (60:38:2) lasts 0.75 sim-day. Stage 3 (25:72:3) then continues until the fault is cleared. `sim.scenarios.THERMAL_FAULT.stage1Days = 1.0`, `stage2Days = 0.75`. The old `rampDays` was removed. Expected outcomes (T2 at ~day 1.46, T3 at ~day 3.83) belong in the P4 scenario test, not in config.
+- **Rejected:** Equal thirds over the 5-day ramp.
+- **Why:** I simulated incremental Duval with the plant's gas loss λ = 1/60 day⁻¹. Equal thirds end at 41 % C₂H₄ (T2), so the trajectory never reaches T3 and the P4 criterion "T1 → T2 → T3" cannot pass. With 1 / 0.75 / rest, the trajectory reaches T2 at day 1.46 and T3 at day 3.83, and ends at 55 % C₂H₄. This needs severity ≥ 10 ppm/day so the incremental sum reaches the 10 ppm Duval gate inside stage 1. The default is 20 ppm/day. (§5, §4.4)
+
+## 28 Nov 2026: CO₂/CO ratio on incremental gases while a DGA episode is open
+
+- **Chosen:** `PAPER_INVOLVED` uses CO₂/CO < 3 on **incremental** values (gas minus the pre-onset baseline) while a DGA episode is open, and on cumulative values otherwise. "CO rising" = 24 h OLS slope of CO > 10 ppm/day (≥ 6 samples). `dga.paperInvolvement`.
+- **Rejected:** Always using cumulative CO₂/CO.
+- **Why:** This is IEC 60599 practice. The healthy background ratio is 3000/300 = 10, so a cumulative ratio stays above 3 long after paper starts to degrade. That masks the fault the same way the background masks an early T1 in cumulative Duval. Example: the default THERMAL_FAULT paper term (CO +40, CO₂ +80 ppm/day) gives an incremental ratio of 2, so it is flagged. (§4.4)
+
+## 28 Nov 2026: Band boundaries: gas bands lower-inclusive, HI bands upper-inclusive
+
+- **Chosen:**
+  - Gas bands: x ≥ l2From → L2, x ≥ l3From → L3, x > l4Above → L4. This matches the "> 320" in the table. Stored as `dga.bandBoundaryInclusive = { l2From: true, l3From: true, l4Above: false }`.
+  - HI bands: Very Poor ≤ 30, Poor ≤ 50, Fair ≤ 70, Good ≤ 85, Very Good > 85. Stored as upper bounds with `hi.bands.upperInclusive = true`.
+- **Rejected:** Leaving the edges implicit (architecture §4.4/§4.7 tables give overlapping ranges such as "80–200 | 200–320").
+- **Why:** A capped HI (= 30) must always read **Very Poor**, never Poor. The config schema now rejects any cap/band combination that breaks this. Explicit flags mean the P2/P3 code doesn't have to guess at the boundaries. (§4.4, §4.7)
+
+## 28 Nov 2026: THERMAL_FAULT severity range narrowed to 15–20 ppm/day (default 20)
+
+- **Chosen:** `sim.scenarios.THERMAL_FAULT.totalRatePpmPerDay` = 15–20 ppm/day, default 20. This deviates from architecture §5, which gives "Total 5–20 ppm/day".
+- **Rejected:** Keeping 5–20 ppm/day.
+- **Why:** I re-simulated with the detection gate included: hourly samples, 24 h OLS, CH₄ limit 8 and C₂H₄ limit 5 ppm/day, a 2-sample on-delay, and an incremental sum ≥ 10 ppm. The gate opens at:
+
+  | Severity (ppm/day) | Gate opens                 |
+  | ------------------ | -------------------------- |
+  | 20                 | day 0.50                   |
+  | 15                 | day 0.67                   |
+  | 12                 | day 0.83                   |
+  | 10                 | day 1.00 (already stage 2) |
+  | 5                  | never, within 5 days       |
+
+  Below 15 ppm/day, T1 is never shown. That is realistic, because slow faults are found later, but it breaks the T1 → T2 → T3 demo. The README limitations state this. (§5, §4.4)

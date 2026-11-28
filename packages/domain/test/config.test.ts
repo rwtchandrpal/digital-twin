@@ -93,6 +93,105 @@ describe('loadConfig: real config/tx-01.json', () => {
   });
 });
 
+describe('loadConfig: setpoint references (forecast / derate reuse THERM.HS)', () => {
+  type RawRule = { id: string; ladder: { severity: string; setpoint?: { value: number } }[] };
+  const thermHs = (raw: Record<string, unknown>): RawRule => {
+    const rule = (raw.alarms as { rules: RawRule[] }).rules.find((r) => r.id === 'THERM.HS');
+    if (!rule) throw new Error('fixture: THERM.HS missing');
+    return rule;
+  };
+
+  it('forecast limits resolve to the THERM.HS warning/alarm/critical setpoints', () => {
+    const { config, srcOf } = loadConfig(readRaw());
+    const ladder = config.alarms.rules.find((r) => r.id === 'THERM.HS')?.ladder ?? [];
+    const sp = (sev: string) => ladder.find((r) => r.severity === sev)?.setpoint;
+    expect(config.forecast.limitsC).toEqual({
+      warning: sp('warning'),
+      alarm: sp('alarm'),
+      critical: sp('critical'),
+    });
+    expect(config.forecast.limitsC).toEqual({ warning: 110, alarm: 120, critical: 140 });
+    expect(srcOf('forecast.limitsC.alarm')).toBe('check'); // inherits the setpoint's tag
+  });
+
+  it('derate limit resolves to the THERM.HS warning setpoint (110 °C)', () => {
+    const { config, srcOf } = loadConfig(readRaw());
+    expect(config.forecast.derate.limitC).toBe(110);
+    expect(srcOf('forecast.derate.limitC')).toBe('check');
+  });
+
+  it('they are references, not copies: moving the THERM.HS setpoint moves them', () => {
+    const raw = readRaw();
+    const warning = thermHs(raw).ladder.find((r) => r.severity === 'warning');
+    if (!warning?.setpoint) throw new Error('fixture: warning rung missing');
+    warning.setpoint.value = 112;
+    const { config } = loadConfig(raw);
+    expect(config.forecast.limitsC.warning).toBe(112);
+    expect(config.forecast.derate.limitC).toBe(112);
+  });
+
+  it('a reference to a missing rung fails with its path', () => {
+    const raw = readRaw();
+    const limits = (raw.forecast as { limitsC: { warning: { setpointOf: { rule: string } } } })
+      .limitsC;
+    limits.warning.setpointOf.rule = 'THERM.NOPE';
+    expect(expectConfigError(raw).message).toContain('forecast.limitsC.warning.setpointOf');
+  });
+});
+
+describe('loadConfig: P0.1 decisions are enforced', () => {
+  it('stores band-boundary inclusivity explicitly (gas lower-inclusive, HI upper-inclusive)', () => {
+    const { config } = loadConfig(readRaw());
+    expect(config.dga.bandBoundaryInclusive).toEqual({
+      l2From: true,
+      l3From: true,
+      l4Above: false,
+    });
+    expect(config.hi.bands.upperInclusive).toBe(true);
+  });
+
+  it('a capped HI must fall in Very Poor', () => {
+    const raw = readRaw();
+    (raw.hi as { bands: { upperInclusive: boolean } }).bands.upperInclusive = false;
+    expect(expectConfigError(raw).message).toContain('hi.capIfAnyZero');
+  });
+
+  it('THERMAL_FAULT: stages 1.0 / 0.75 d then open-ended; severity 15–20 ppm/day, default 20', () => {
+    const tf = loadConfig(readRaw()).config.sim.scenarios.THERMAL_FAULT;
+    expect(tf.stage1Days).toBe(1.0);
+    expect(tf.stage2Days).toBe(0.75);
+    expect(tf.totalRatePpmPerDay).toEqual({ min: 15, max: 20, default: 20 });
+    expect(tf).not.toHaveProperty('rampDays');
+  });
+
+  it('seed PD incident runs 02:00–08:00 on day −12; inverted hours are rejected', () => {
+    const { config } = loadConfig(readRaw());
+    const pd = config.seed.incidents.find((i) => i.type === 'PD_ACTIVITY');
+    expect(pd).toMatchObject({ day: -12, startHour: 2, endHour: 8, medianMultiplier: 4 });
+    const raw = readRaw();
+    const incidents = (raw.seed as { incidents: { endHour: { value: number } }[] }).incidents;
+    const second = incidents[1];
+    if (!second) throw new Error('fixture: PD incident missing');
+    second.endHour.value = 1;
+    expect(expectConfigError(raw).message).toContain('seed.incidents[1].endHour');
+  });
+
+  it('templated rules declare their instances', () => {
+    const raw = readRaw();
+    const rules = (raw.alarms as { rules: { id: string; instancesFrom?: string }[] }).rules;
+    const sensor = rules.find((r) => r.id === 'SENSOR.<channel>');
+    if (!sensor) throw new Error('fixture: SENSOR rule missing');
+    delete sensor.instancesFrom;
+    expect(expectConfigError(raw).message).toMatch(/alarms\.rules\[\d+\]\.instances/);
+  });
+
+  it('maxStepSec respects the Euler stability limit τw/2', () => {
+    const raw = readRaw();
+    (raw.sim as { clock: { maxStepSec: { value: number } } }).clock.maxStepSec.value = 300;
+    expect(expectConfigError(raw).message).toContain('sim.clock.maxStepSec');
+  });
+});
+
 describe('loadConfig: invalid configs fail loudly with the field path', () => {
   it('a deleted HI weight names hi.weights.dga', () => {
     const raw = readRaw();
