@@ -459,7 +459,7 @@ interface AlarmExplanation {
 
 | Scenario (preset) | Plant change | Severity slider | Expected twin response |
 |---|---|---|---|
-| `OVERLOAD` | Load override K = 1.2–1.5 pu for 2–6 h | K, duration | `THERM.HS` info → alarm in ~29 min at 1.4 pu [✓ calc], `LOAD.OVER`, V ≫ 1, LoL step, derate recommendation |
+| `OVERLOAD` | Load override K = 1.2–1.5 pu for 2–6 h | K, duration | `THERM.HS` info → alarm in ~30 min (§4.1, plus the 5-min on-delay → alarm at ~35 min) [✓ calc] [revised 28 Nov, independent re-implementation], `LOAD.OVER`, V ≫ 1, LoL step, derate recommendation |
 | `COOLING_DEGRADATION` | Forced-air effect lost 50–100 %: S_stage,ONAF → 100 − 40·sev MVA, τo blends to ONAN. `fan_cmd` still reads ON | sev 0.5–1.0 | `COOL.RESIDUAL` alarm ~45 min after onset at 85 MVA (residual > 7 K at 15 min + 30 min on-delay) [✓ calc]. Then `THERM.TO`/`THERM.HS`. Recommendation "derate to 0.77 pu" |
 | `THERMAL_FAULT` | Gas generation in stages: stage 1 ratio CH₄:C₂H₄:C₂H₂ = 85:13:2 → stage 2 60:38:2 → stage 3 25:72:3 (each verified in-zone [✓ calc]). Stage timing: stage 1 = 1.0 d, stage 2 = 0.75 d, stage 3 until cleared. Optional CO rise (paper) [revised 28 Nov, see DECISIONS.md] | rate: 15–20 ppm/day (default 20) [revised 28 Nov, see DECISIONS.md] | `DGA.RATE.*` → `DGA.STATUS` 2 → 3. Incremental Duval **T1 → T2 → T3**. HI Very Good → Poor with codes |
 | `ARCING` | Over 6 h: C₂H₂ +10–50 ppm, H₂ +50–200, ratio 15:30:55 (D2 [✓ calc]) | magnitude | `DGA.C2H2` critical at first sample. Duval D2. DGA factor = 0 → **HI capped ≤ 30** |
