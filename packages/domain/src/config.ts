@@ -102,6 +102,8 @@ const assumptions = z.strictObject({
     ambientPeakHour: tagged,
     /** Site local time offset from UTC (min): load profile hours and weekends are local. */
     utcOffsetMin: tagged,
+    /** IANA zone for SIM timestamps in the UI [revised 28 Nov]; must agree with utcOffsetMin. */
+    timeZone: z.string().min(1),
   }),
   serviceYears: tagged,
   lifeConsumedAtBootPct: tagged,

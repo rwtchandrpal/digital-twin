@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { ASSET_ID, type AlarmInstance } from '@twin/domain';
 import type { TwinServer } from './app.js';
 import { alarmJson } from './app.js';
+import { dgaRowJson, healthRowJson } from './payloads.js';
 import { ScenarioError, SCENARIO_TYPES } from './sim/scenarios.js';
 
 const MS_PER_SEC = 1000;
@@ -155,6 +156,8 @@ export function apiRouter(srv: TwinServer): express.Router {
       config: cfg,
       rules: cfg.alarms.rules,
       t0: srv.t0Ms,
+      // [revised 28 Nov, P6 decision 4] config path → src tag, for the UI's `Check` tags.
+      sources: srv.sources,
     });
   });
 
@@ -241,7 +244,7 @@ export function apiRouter(srv: TwinServer): express.Router {
     const rows = db
       .prepare('SELECT * FROM dga_samples WHERE asset_id = ? AND ts >= ? AND ts < ? ORDER BY ts')
       .all(ASSET_ID, q.from, q.to) as Record<string, unknown>[];
-    res.json(rows.map(dgaRowJson));
+    res.json(rows.map((row) => dgaRowJson(row)));
   });
 
   r.get('/health-index', (req, res) => {
@@ -496,35 +499,4 @@ export function apiRouter(srv: TwinServer): express.Router {
     res.status(500).json({ error: { code: 'INTERNAL', message: 'internal error' } });
   });
   return r;
-}
-
-const jsonOrNull = (v: unknown): unknown => (typeof v === 'string' ? JSON.parse(v) : null);
-
-function dgaRowJson(r: Record<string, unknown>) {
-  return {
-    ts: r.ts,
-    seq: r.seq,
-    ppm: { h2: r.h2, ch4: r.ch4, c2h6: r.c2h6, c2h4: r.c2h4, c2h2: r.c2h2, co: r.co, co2: r.co2 },
-    tdcg: r.tdcg,
-    status: r.status,
-    gated: r.gated === 1,
-    zone: r.duval_zone,
-    duvalCumulative: jsonOrNull(r.duval_cum_json),
-    duvalIncremental: jsonOrNull(r.duval_inc_json),
-    co2co: r.co2_co,
-    rates: jsonOrNull(r.rates_json),
-    arrival: r.arrival,
-  };
-}
-
-function healthRowJson(r: Record<string, unknown>) {
-  return {
-    ts: r.ts,
-    hi: r.hi,
-    band: r.band,
-    restricted: r.restricted === 1,
-    principalFinding: jsonOrNull(r.principal_json),
-    factors: jsonOrNull(r.factors_json),
-    findings: jsonOrNull(r.findings_json),
-  };
 }

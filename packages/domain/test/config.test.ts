@@ -20,6 +20,22 @@ function expectConfigError(json: unknown): ConfigError {
 describe('loadConfig: real config/tx-01.json', () => {
   const { config, srcOf, sources } = loadConfig(readRaw());
 
+  it('site.timeZone agrees with site.utcOffsetMin at a known instant (P6 decision 5)', () => {
+    // 2026-11-28T12:00:00Z is 17:30 in Asia/Kolkata (UTC+05:30, no DST): offset 330 min.
+    const instant = Date.UTC(2026, 10, 28, 12, 0, 0);
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: config.assumptions.site.timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(instant);
+    const get = (t: string): number => Number(parts.find((p) => p.type === t)?.value);
+    const offsetMin = get('hour') * 60 + get('minute') - 12 * 60;
+    expect(config.assumptions.site.timeZone).toBe('Asia/Kolkata');
+    expect(offsetMin).toBe(config.assumptions.site.utcOffsetMin);
+    expect(offsetMin).toBe(330);
+  });
+
   it('loads and strips tags to plain numbers', () => {
     expect(config.asset.id).toBe('TX-01');
     expect(typeof config.hi.weights.dga).toBe('number');

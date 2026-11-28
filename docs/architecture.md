@@ -632,10 +632,10 @@ Because the rollup only advances when the raw insert actually happened, **replay
 | Method & path | Purpose | Notes |
 |---|---|---|
 | `GET /healthz` | Liveness for Render | `{ ok, simTs, speed, seedMs, uptimeS }` |
-| `GET /asset` | Nameplate, config, rule catalogue, standard refs | Drives labels and threshold lines |
-| `GET /state` | Current snapshot (same shape as the SSE `snapshot` event) | Used on load and resync |
+| `GET /asset` | Nameplate, config, rule catalogue, standard refs | Drives labels and threshold lines. [revised 28 Nov] Also `sources: { [configPath]: 'verified'\|'check'\|'design' }` (the src tags `loadConfig` strips) for the UI's `Check` tags, and `t0` |
+| `GET /state` | Current snapshot (same shape as the SSE `snapshot` event) | Used on load and resync. [revised 28 Nov] Built by the same function as `snapshot` (tested equal); also carries `forecast`, `pd` and `ageing.eq24h_h` (§6.5) |
 | `GET /telemetry?from&to&channels=a,b&maxPoints=1500` | History | Server picks bucket ∈ {1 s, 5 s, 1 m, 5 m, 15 m, 1 h, 4 h} ≥ range/maxPoints. Buckets ≥ 15 m read `telemetry_15m`. [revised 28 Nov] Any range with `from` before the raw horizon (the fixed sim time t0−24 h) uses buckets ≥ 15 m. `min`/`max` are `null` where the rollup has no such column. Returns `{bucketMs, points:[{t, ch:{avg,min,max}}]}` |
-| `GET /dga?from&to` | DGA samples incl. Duval cumulative/incremental points | |
+| `GET /dga?from&to` | DGA samples incl. Duval cumulative/incremental points | [revised 28 Nov] One DGA shape everywhere (this, `/playback/state`, SSE `dga`, `lastDga`): `{ ts, seq, ppm, tdcg, status, gated, zone, duvalCumulative, duvalIncremental, co2co, rates, arrival, episode, duvalUngatedZone }`. `episode` is not persisted (null here) |
 | `GET /health-index?from&to` | HI snapshots | |
 | `GET /alarms?state=active\|all&from&to` | Alarm instances + explanation | Sorted: unack → severity → time. [revised 28 Nov] `active` = `state <> 'NORMAL'` (open instances, incl. RTN_UNACK) |
 | `POST /alarms/:id/ack` | `{ by?: string }` → 200 / 409 if already acked or not ackable (closed) / 404 | A 409 changes nothing, so retrying an ack is safe [revised 28 Nov, see DECISIONS.md] |
@@ -661,11 +661,11 @@ Because the rollup only advances when the raw insert actually happened, **replay
 
 | `event:` | When | Payload (abridged) |
 |---|---|---|
-| `snapshot` | On connect | `{ simTs, speed, paused, latest, model, ageing, hi, activeAlarms[], lastDga, scenarios[], stats }` |
-| `tick` | 1 Hz | `{ simTs, speed, latest:{…ch}, span:{hs_fo:{min,max}, load:{min,max}}, model:{hotspot_c, top_oil_c, residual_k}, ageing:{v, lol_h, lolPct, dp, eq24h_h}, forecast?:{to110Min?, to120Min?}, hiLite:{hi, band, restricted} }` |
+| `snapshot` | On connect | `{ simTs, speed, paused, latest, model, ageing, forecast, pd, hi, activeAlarms[], lastDga, scenarios[], stats }` [revised 28 Nov] = `GET /state` |
+| `tick` | 1 Hz | `{ simTs, speed, latest:{…ch}, span:{hs_fo:{min,max}, load:{min,max}}, model:{hotspot_c, top_oil_c, residual_k}, ageing:{v, lol_h, lolPct, dp, eq24h_h}, forecast?:{to110Min?, to120Min?}, hiLite:{hi, band, restricted} }`. [revised 28 Nov] Also `paused`, `forecast.to140Min`, and `pd:{rho, baselinePc, mean1hPc, confirmedByH2}` (mean1hPc = ρ·baseline). `eq24h_h` = lol_h now − lol_h at (latest 15-min grid point − 24 h): the reference lookup is cached per grid interval, the subtraction is live; null without history. Ticks keep coming at 1 Hz while paused |
 | `alarm` | Any state change | Full alarm instance incl. explanation |
 | `health` | Every 15 sim-min, or when band or `restricted` changes [revised 28 Nov] (persisted as a snapshot too, so history and the gauge agree) | Full HI snapshot |
-| `dga` | New DGA sample applied | Sample + status + Duval |
+| `dga` | New DGA sample applied | Sample + status + Duval. [revised 28 Nov] Same shape as a `GET /dga` row (§6.4) |
 | `scenario` / `action` | Start/stop, or control action | |
 | `clock` | Speed or pause change | |
 | `resync` | Replay gap too large | `{}` |
@@ -832,7 +832,7 @@ body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-se
 | Loss of life | `0.0 %` |
 | HI | `0` |
 
-Timestamps are `YYYY-MM-DD HH:mm:ss` IST with a `SIM` label. Every threshold line in a chart is labelled with value and source, e.g. `120 °C · IEC 60076-7`.
+Timestamps are `YYYY-MM-DD HH:mm:ss` IST with a `SIM` label [revised 28 Nov: formatted in the explicit IANA zone `assumptions.site.timeZone` = `Asia/Kolkata`, never the browser's zone; a config test checks it agrees with `utcOffsetMin`]. Every threshold line in a chart is labelled with value and source, e.g. `120 °C · IEC 60076-7`.
 
 ### 9.4 Layout (desktop ≥ 1280 px; bands stack below that; not mobile-optimised, an operator-console assumption)
 
@@ -872,11 +872,11 @@ Grid: 12 columns, 16 px gutters, 24 px page padding. Band 1 = 3/5/4 columns, Ban
 |---|---|
 | **Top bar** | White surface, 1 px bottom border. Live indicator: ● `--ok` "LIVE" (pulse 1 Hz) · ● `--offline` "RECONNECTING" · ● `--warn` "PLAYBACK". Speed = segmented control (primary blue for the selected segment). Unack count badge (crit tint) is clickable → scrolls to alarms |
 | **Health gauge** | 180° SVG arc. Grey track with band tick marks at 30/50/70/85. Value arc coloured by band. Big number + band label. `RESTRICTED` slate tag when stale. Principal finding below, with diagnostic code chip + one-line evidence + "details" expanding to all findings with codes and recovery class |
-| **Schematic** | Flat 2D SVG, 1.5 px strokes in `--border-strong`, no fills when normal. Regions are coloured **only when abnormal**: windings ← THERM.HS/COOL.RESIDUAL/DGA thermal; oil/tank ← THERM.TO/DGA status; radiators/fans ← COOL.RESIDUAL (fan glyph shows ON/OFF text); PD marker ← PD.LEVEL; FO probe ← SENSOR.hotspot_fo. Bushings are drawn with a "not monitored" dashed outline (honest scope). Hover → tooltip with the governing values |
+| **Schematic** | Flat 2D SVG, 1.5 px strokes in `--border-strong`, no fills when normal. Regions are coloured **only when abnormal**: windings ← THERM.HS/COOL.RESIDUAL/DGA thermal; oil/tank ← THERM.TO/DGA status; radiators/fans ← COOL.RESIDUAL (fan glyph shows ON/OFF text); PD marker ← PD.LEVEL; FO probe ← SENSOR.hotspot_fo_c. [revised 28 Nov] Exact mapping: windings ← `THERM.HS`, `COOL.RESIDUAL`, and **DGA thermal** = `DGA.STATUS` or `DGA.RATE.*` active while the gated Duval zone is T1/T2/T3; oil/tank ← `THERM.TO`, `DGA.STATUS`, `DGA.RATE.*`, `DGA.C2H2`. Each region takes the worst severity of its active alarms (`state <> 'NORMAL'`). `LOAD.OVER` colours only the load KPI tile's left border. Bushings are drawn with a "not monitored" dashed outline (honest scope). Hover → tooltip with the governing values |
 | **KPI tile** | Label (caption, muted) · value (tabular) · unit · secondary line. Left 3 px border in a status colour only when the KPI is abnormal. Small `model` / `illustrative` / `Check` tags where applicable |
 | **Hot-spot chart** (ECharts, canvas) | Series: measured FO (solid `--text-primary` 1.5 px), IEC model (dashed `--text-muted`), min/max band (light grey area) at aggregated resolutions, load on the right axis (thin `--text-muted`). Threshold `markLine`s: 98 (grey dotted), 110 (amber), 120 (red), 140 (red, thicker), each with a label. Residual shown as a shaded area between the lines only when `COOL.RESIDUAL` is active. Scenario markers as slate flags. **Series never use status colours.** Range tabs 1 h/24 h/7 d/30 d |
 | **Duval panel** (custom SVG, geometry from `@twin/domain`) | Zones as very light neutral fills (alternating `#F1F5F9`/`#FFFFFF`) with grey borders and zone labels, **not the usual rainbow**. Gate banner: "Not evaluated: DGA normal (Status 1)" (muted) when gated. Incremental trajectory: grey polyline, latest point coloured by DGA status. Cumulative point = hollow marker. Table of 7 gases with band chips and 24 h slope |
-| **PD panel** | Bar/line of 1-h mean max pC with baseline line and 2×/5× limit lines, pulse-rate sparkline, ρ readout, `H₂ corroborates` chip when correlated |
+| **PD panel** | Bar/line of 1-h mean max pC with baseline line and 2×/5× limit lines [revised 28 Nov: the 24 h window is fetched at raw 1-m resolution and aggregated to 1-h means in the browser, because rollups have no PD average; series labelled "max pC, 1-h mean"], pulse-rate sparkline, ρ readout, `H₂ corroborates` chip when correlated |
 | **Alarm table** | Row left border by severity. Columns: severity badge (icon + text, tint pair), state (UNACK in **bold** + dot. ISA: unacknowledged must be distinct; no blinking), rule title, explanation summary + standard + confidence tag, raised (SIM), duration, count, `Ack` button (primary). Expand row → evidence list, codes, recommendation with one-click action (`Derate to 0.77 pu`) that opens a confirm popover. `retrospective` alarms have a "backfilled" tag. Sort: unack → severity → newest |
 | **Playback** | Toggle in the top bar. Scrubber with range presets, alarm (red/amber ticks), scenario (slate flags) and action (blue ticks) markers. Drag → `GET /playback/state?at=` debounced 150 ms. Play ▶ at 1 h/s. All panels render the reconstructed state. Charts show a vertical cursor at `at`. Live SSE keeps running in the background: the banner counts new live alarms so a live event is never missed |
 | **Simulator drawer** | Visually separated (subtle `--bg-subtle` header "Simulation — not part of operator view"). Scenario cards with severity slider + Inject / Clear, chaos toggles, ingest stats counters, control actions |

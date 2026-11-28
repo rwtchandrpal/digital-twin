@@ -18,17 +18,21 @@ import {
   ASSET_ID,
   dpIllustrative,
   lolPct,
+  pdConfirmedByH2,
   type AlarmEvent,
+  type DgaFrame,
   type AlarmInstance,
   type Frame,
   type HealthIndex,
   type LimitForecast,
+  type SrcTag,
   type TxConfig,
 } from '@twin/domain';
 import { apiRouter } from './api.js';
 import { TwinCore, type DgaApplied, type EdgeApplied } from './core/twinCore.js';
 import { openDb, Store, type Db } from './db.js';
-import { Ingest, type IngestStats } from './ingest.js';
+import { Ingest, type Arrival, type IngestStats } from './ingest.js';
+import { dgaLiveJson, type DgaJson } from './payloads.js';
 import { runSeed, type SeedInfo } from './seed.js';
 import { TickLoop } from './sim/clock.js';
 import type { ChaosSettings } from './sim/chaos.js';
@@ -58,6 +62,32 @@ export interface ServerOptions {
   readonly logger?: Logger;
   /** Built SPA to serve; default apps/web/dist when it exists. null disables. */
   readonly webDist?: string | null;
+  /** Config path -> src tag (loadConfig().sources), returned by GET /asset. */
+  readonly sources?: ReadonlyMap<string, SrcTag>;
+}
+
+/** PD block of tick / snapshot / GET /state [revised 28 Nov, P6 decision 2]. */
+export interface PdJson {
+  rho: number | null;
+  baselinePc: number | null;
+  /** rho * baseline = mean of the per-minute max pC over the trailing ratio window (1 h). */
+  mean1hPc: number | null;
+  confirmedByH2: boolean;
+}
+
+export interface AgeingJson {
+  v: number | null;
+  lol_h: number;
+  lolPct: number;
+  dp: number;
+  /** Life consumed over the last 24 h (h) [revised 28 Nov, P6 decision 1]; null without history. */
+  eq24h_h: number | null;
+}
+
+export interface ForecastJson {
+  to110Min: number | null;
+  to120Min: number | null;
+  to140Min: number | null;
 }
 
 export interface TickPayload {
@@ -67,8 +97,9 @@ export interface TickPayload {
   latest: Record<string, number> | null;
   span: { hs_fo: { min: number; max: number } | null; load: { min: number; max: number } | null };
   model: { hotspot_c: number; top_oil_c: number; residual_k: number | null } | null;
-  ageing: { v: number; lol_h: number; lolPct: number; dp: number } | null;
-  forecast: { to110Min: number | null; to120Min: number | null; to140Min: number | null } | null;
+  ageing: AgeingJson | null;
+  forecast: ForecastJson | null;
+  pd: PdJson;
   hiLite: { hi: number | null; band: string | null; restricted: boolean } | null;
 }
 
@@ -87,7 +118,9 @@ export interface TwinServer {
   tick(): void;
   commit(): boolean;
   stats(): IngestStats;
-  state(): ReturnType<typeof buildState>;
+  /** GET /state and the SSE `snapshot` (one builder, same shape). */
+  state(): StateJson;
+  readonly sources: Readonly<Record<string, SrcTag>>;
   hi(): HealthIndex;
   /** Write + publish one alarm transition made outside the tick (operator ack). */
   recordAlarmEvent(ev: AlarmEvent): void;
@@ -134,46 +167,20 @@ function hiJson(tsMs: number, h: HealthIndex) {
   };
 }
 
-function dgaJson(tsMs: number, ppm: unknown, d: DgaApplied) {
-  return {
-    ts: tsMs,
-    ppm,
-    status: d.status,
-    rates: d.rates,
-    zone: d.zone,
-    duval: d.duval,
-    duvalUngatedZone: d.duvalUngatedZone,
-    co2co: d.co2co,
-    episode: d.episode,
-  };
-}
-
-function buildState(s: { sim: Simulator; core: TwinCore; ingest: Ingest; hi: HealthIndex }) {
-  const { sim, core } = s;
-  const e = core.lastEdgeApplied;
-  const cfg = sim.cfg;
-  const lastDga = core.lastDgaApplied;
-  return {
-    simTs: sim.clock.nowMs,
-    speed: sim.clock.speed,
-    paused: sim.clock.paused,
-    latest: core.lastEdge?.ch ?? null,
-    model:
-      e === null
-        ? null
-        : { hotspot_c: e.model.hotSpotC, top_oil_c: e.model.topOilC, residual_k: e.residualK },
-    ageing: {
-      v: e?.ageingV ?? null,
-      lol_h: core.lolH,
-      lolPct: lolPct(core.lolH, cfg.ageing),
-      dp: dpIllustrative(core.lolH, cfg.ageing),
-    },
-    hi: hiJson(sim.clock.nowMs, s.hi),
-    activeAlarms: core.alarms.instances().map(alarmJson),
-    lastDga: lastDga === null ? null : dgaJson(lastDga.tsMs, core.lastDgaFrame, lastDga),
-    scenarios: sim.scenarios.active(sim.clock.nowMs),
-    stats: { ...s.ingest.stats, persistOk: s.ingest.persistOk },
-  };
+export interface StateJson {
+  simTs: number;
+  speed: number;
+  paused: boolean;
+  latest: Record<string, number> | null;
+  model: { hotspot_c: number; top_oil_c: number; residual_k: number | null } | null;
+  ageing: AgeingJson;
+  forecast: ForecastJson | null;
+  pd: PdJson;
+  hi: ReturnType<typeof hiJson>;
+  activeAlarms: ReturnType<typeof alarmJson>[];
+  lastDga: DgaJson | null;
+  scenarios: unknown[];
+  stats: IngestStats & { persistOk: boolean };
 }
 
 export function createServer(opts: ServerOptions): TwinServer {
@@ -210,7 +217,8 @@ export function createServer(opts: ServerOptions): TwinServer {
 
   // Per-tick aggregation of applied frames (tick payload: last + min/max over substeps).
   let tickEdge: { ch: Record<string, number>; out: EdgeApplied }[] = [];
-  let tickDga: { ts: number; ppm: unknown; out: DgaApplied }[] = [];
+  let tickDga: DgaJson[] = [];
+  let lastDga: { frame: DgaFrame; arrival: Arrival; out: DgaApplied } | null = null;
   let live = false;
   ingest = new Ingest({
     cfg,
@@ -218,10 +226,12 @@ export function createServer(opts: ServerOptions): TwinServer {
     core,
     simNow: () => sim.clock.nowMs,
     nowWall,
-    onApplied: ({ frame, out }) => {
-      if (!live || out === null) return;
+    onApplied: ({ frame, out, arrival }) => {
+      if (out === null) return;
+      if (frame.kind === 'dga') lastDga = { frame, arrival, out: out as DgaApplied };
+      if (!live) return;
       if (frame.kind === 'edge') tickEdge.push({ ch: { ...frame.ch }, out: out as EdgeApplied });
-      else tickDga.push({ ts: frame.eventTs, ppm: frame.ppm, out: out as DgaApplied });
+      else tickDga.push(dgaLiveJson(frame, arrival, out as DgaApplied));
     },
   });
   const sse = new SseHub(cfg.buffers.sseRing, bootWallMs);
@@ -308,6 +318,73 @@ export function createServer(opts: ServerOptions): TwinServer {
     return { to110Min: m(lim.warning), to120Min: m(lim.alarm), to140Min: m(lim.critical) };
   };
 
+  // eq24h_h [P6 decision 1]: lol_h now - lol_h 24 h before the latest 15-min grid point. Only
+  // the reference lookup is cached (refreshed when the grid point moves); the subtraction is live.
+  const lolRefRaw = db.prepare(
+    'SELECT lol_h FROM telemetry WHERE asset_id = ? AND ts <= ? AND lol_h IS NOT NULL ORDER BY ts DESC LIMIT 1',
+  );
+  const lolRefRollup = db.prepare(
+    'SELECT lol_h_end FROM telemetry_15m WHERE asset_id = ? AND bucket_ts + ? <= ? AND lol_h_end IS NOT NULL ORDER BY bucket_ts DESC LIMIT 1',
+  );
+  let lolRef: { gridMs: number; lolH: number } | null = null;
+  const eq24hH = (nowMs: number, lolNowH: number): number | null => {
+    const gridMs = Math.floor(nowMs / bucketMs) * bucketMs;
+    if (lolRef === null || lolRef.gridMs !== gridMs) {
+      const target = gridMs - 24 * MS_PER_HOUR;
+      const raw = lolRefRaw.get(ASSET_ID, target) as { lol_h: number } | undefined;
+      const roll =
+        raw === undefined
+          ? (lolRefRollup.get(ASSET_ID, bucketMs, target) as { lol_h_end: number } | undefined)
+          : undefined;
+      const ref = raw?.lol_h ?? roll?.lol_h_end ?? null;
+      // Cache only a found reference, so an early empty DB is retried on the next call.
+      lolRef = ref === null ? null : { gridMs, lolH: ref };
+    }
+    return lolRef === null ? null : lolNowH - lolRef.lolH;
+  };
+
+  const ageingJson = (nowMs: number, v: number | null, lolH: number): AgeingJson => ({
+    v,
+    lol_h: lolH,
+    lolPct: lolPct(lolH, cfg.ageing),
+    dp: dpIllustrative(lolH, cfg.ageing),
+    eq24h_h: eq24hH(nowMs, lolH),
+  });
+
+  const pdJson = (): PdJson => {
+    const rho = core.lastRho;
+    const base = core.pdBaselinePc;
+    return {
+      rho,
+      baselinePc: base,
+      mean1hPc: rho === null || base === null ? null : rho * base,
+      confirmedByH2: pdConfirmedByH2(rho, core.lastDgaApplied?.rates.h2 ?? null, cfg),
+    };
+  };
+
+  const buildState = (hi: HealthIndex): StateJson => {
+    const e = core.lastEdgeApplied;
+    const now = sim.clock.nowMs;
+    return {
+      simTs: now,
+      speed: sim.clock.speed,
+      paused: sim.clock.paused,
+      latest: core.lastEdge === null ? null : { ...core.lastEdge.ch },
+      model:
+        e === null
+          ? null
+          : { hotspot_c: e.model.hotSpotC, top_oil_c: e.model.topOilC, residual_k: e.residualK },
+      ageing: ageingJson(now, e?.ageingV ?? null, core.lolH),
+      forecast: forecastJson(),
+      pd: pdJson(),
+      hi: hiJson(now, hi),
+      activeAlarms: core.alarms.instances().map(alarmJson),
+      lastDga: lastDga === null ? null : dgaLiveJson(lastDga.frame, lastDga.arrival, lastDga.out),
+      scenarios: sim.scenarios.active(now),
+      stats: { ...ingest.stats, persistOk: ingest.persistOk },
+    };
+  };
+
   const tick = (): void => {
     tickEdge = [];
     tickDga = [];
@@ -354,7 +431,7 @@ export function createServer(opts: ServerOptions): TwinServer {
     if (!ingest.commit()) log.error('tick commit failed; retrying next tick');
 
     for (const ev of evs) sse.publish('alarm', alarmJson(ev.instance));
-    for (const d of tickDga) sse.publish('dga', dgaJson(d.ts, d.ppm, d.out));
+    for (const d of tickDga) sse.publish('dga', d);
     for (const e of scen) sse.publish('scenario', e);
     if (healthEvent !== null) sse.publish('health', healthEvent);
     sse.publish('tick', tickPayload(hi));
@@ -384,16 +461,9 @@ export function createServer(opts: ServerOptions): TwinServer {
               top_oil_c: last.model.topOilC,
               residual_k: last.residualK,
             },
-      ageing:
-        last === null
-          ? null
-          : {
-              v: last.ageingV,
-              lol_h: last.lolH,
-              lolPct: lolPct(last.lolH, cfg.ageing),
-              dp: dpIllustrative(last.lolH, cfg.ageing),
-            },
+      ageing: last === null ? null : ageingJson(sim.clock.nowMs, last.ageingV, last.lolH),
       forecast: forecastJson(),
+      pd: pdJson(),
       hiLite: { hi: hi.hi, band: hi.band, restricted: hi.restricted },
     };
   };
@@ -425,7 +495,8 @@ export function createServer(opts: ServerOptions): TwinServer {
     commit: () => ingest.commit(),
     stats: () => ({ ...ingest.stats }),
     hi: () => lastHi ?? core.healthIndex(sim.clock.nowMs),
-    state: () => buildState({ sim, core, ingest, hi: lastHi ?? core.healthIndex(sim.clock.nowMs) }),
+    state: () => buildState(lastHi ?? core.healthIndex(sim.clock.nowMs)),
+    sources: Object.fromEntries(opts.sources ?? []),
     recordAlarmEvent: (ev) => {
       store.transaction(() => store.writeAlarmEvent(ASSET_ID, ev));
       sse.publish('alarm', alarmJson(ev.instance));

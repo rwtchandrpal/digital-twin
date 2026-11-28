@@ -19,7 +19,8 @@
       "ambientMeanC": { "value": 17, "src": "design" },
       "ambientDailyAmplitudeK": { "value": 7, "src": "design" },
       "ambientPeakHour": { "value": 15, "src": "design" },
-      "utcOffsetMin": { "value": 330, "src": "design" }
+      "utcOffsetMin": { "value": 330, "src": "design" },
+      "timeZone": "Asia/Kolkata"
     },
     "serviceYears": { "value": 15, "src": "design" },
     "lifeConsumedAtBootPct": { "value": 28, "src": "design" },

@@ -449,3 +449,30 @@ All are **user decisions** on the AI's findings unless marked "AI choice, for re
 - **Chosen:** `seed.relaxedBudgetMs` 1,000 → **1,500**, still with the logged reason. History is never cut.
 - **Rejected:** optimising the alarm hot path or skipping zod during the seed (≈ ½ day, schedule risk); cutting alarm history (forbidden, breaks day −21 playback).
 - (§3.2, P5)
+
+## 28 Nov 2026: P6 spec decisions (user decisions on the P6 findings)
+
+All are **user decisions** on the AI's P6 findings unless marked "AI choice, for review". Architecture §6.4, §6.5, §9.3 and §9.5 and `config/tx-01.json` are tagged [revised 28 Nov].
+
+- **1) `ageing.eq24h_h` [D].** The server didn't send it although §6.5 lists it, and the core's 3,600-frame history is only 1 h at ×1.
+  - **Chosen:** `eq24h_h` = lol_h now − reference, where reference = lol_h of the last raw row ≤ (latest 15-min grid point − 24 h), else `lol_h_end` of the last complete rollup bucket ending ≤ that time. Only the reference lookup is cached per grid interval; the subtraction is live. `null` without history. In `tick` and `/state`.
+- **2) PD block.** `pd: { rho, baselinePc, mean1hPc = ρ·baseline, confirmedByH2 }` in `tick` and `/state`.
+  - **PD history (changed by the user):** buckets ≥ 15 m read `telemetry_15m`, which has no PD average, so plotting a max against the 2×/5× limits would show crossings with no alarm. The 24 h window is always inside the raw horizon, so it is fetched at 1-m buckets (≤ 1,440 points; raw buckets do carry `avg`) and aggregated to 1-h means of max pC by a pure, tested function in the web app. Series label "max pC, 1-h mean". Cross-check: the latest rolling-hour value ≈ the core's `mean1hPc`.
+- **3) One DGA shape everywhere.** REST field names plus `episode` and `duvalUngatedZone`, for `GET /dga`, `/playback/state`, SSE `dga` and `lastDga`. Live payloads are built from the same `dgaRow` that ingest persists (`apps/server/src/payloads.ts`). From the DB, `episode` is null (not persisted) and `duvalUngatedZone` is re-derived from the stored cumulative percentages.
+  - **Tests changed:** none. No existing test asserted the old SSE/state DGA JSON (the P4 tests assert the core's internal `DgaApplied`, which is unchanged). New: `apps/server/test/p6/contract.test.ts`.
+  - **Trajectory:** the trailing run of non-null `duvalIncremental` points from `GET /dga` over 30 d, plus live `dga` events appended.
+- **4) `/asset` sources.** `main.ts` passes `loadConfig().sources` into `createServer`; `/asset` returns `sources: { [path]: src }` (`{}` when none were passed).
+- **5) Time zone.** New config key `assumptions.site.timeZone: "Asia/Kolkata"` (string, zod-validated). The UI formats SIM timestamps with `Intl.DateTimeFormat({ timeZone })`. Test: at 2026-11-28T12:00Z the zone's offset = `utcOffsetMin` = 330.
+- **6) `/state` = `snapshot`.** One builder for both, now also carrying `forecast`, `pd` and `ageing.eq24h_h`. Test: the snapshot data deep-equals `GET /state` taken with no tick in between.
+- **7) Dependencies.** React 18.3.1, react-dom, `@types/react(-dom)` 18, ECharts 6 (imported from `echarts/core` with only the charts/components used), Zustand 5, `vite` pinned to the exact version vitest already resolves (one copy in the lockfile), and `@vitejs/plugin-react` (accepted as the standard Vite React plugin). No jsdom or `@testing-library/*`: the web tests cover pure modules, and the SSE controller takes an `EventSource` factory.
+- **Live chart window.** On mount, range change or `resync`: fetch `/telemetry` for [simNow − R, simNow] (maxPoints 1,500). 1 h / 24 h: append ring-buffer ticks newer than the last bucket (`latest` + `span` as min/max) and trim to the window. 7 d / 30 d: no raw ticks mixed into aggregated series; refetch when sim time has moved one `bucketMs`, at most once per 5 wall-s. The 3,600-point ring is a store-level tail.
+- **Schematic mapping.** As written into §9.5 (DGA thermal = `DGA.STATUS`/`DGA.RATE.*` while the gated zone is T1/T2/T3; worst severity wins; `LOAD.OVER` only colours the load KPI border). Rule id corrected to `SENSOR.hotspot_fo_c`.
+- **zod in the bundle:** accepted (the domain index re-exports `config.ts`), no subpath exports.
+- **Domain in the browser:** no change needed; `@twin/domain` has no Node imports (the file read is in `apps/server/src/main.ts`).
+- **AI choices, for review:**
+  - **Dev proxy:** Vite proxies `/api` to `http://localhost:3000`; the SSE route has no compression and http-proxy streams, verified with `curl -N` through the Vite port.
+  - **Watchdog + backoff:** RECONNECTING when no message (event or heartbeat) for 5 s, or on `onerror`; the live timestamp freezes. The client closes the stream and reopens with `?since=<lastId>` with backoff 1 s, 2 s, 5 s (then 5 s). Ticks are sent at 1 Hz while paused, so the watchdog needs no pause exception.
+  - **Scenario events:** their `kind` differs by origin (`scheduled`/`cleared` from the API, `start`/`end` from the tick), so any `scenario` event refetches `/state` and replaces `scenarios`.
+  - **Resync:** clears the ring buffers and live state first, then refetches `/asset` (t0 changes on restart), `/state` and the visible history.
+  - **RUL** is computed in the browser with the domain's `rulNominalYears(lol_h)`.
+- (§6.4, §6.5, §9.3, §9.5, config, P6)

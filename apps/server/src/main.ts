@@ -9,7 +9,7 @@ import { createServer } from './app.js';
 
 const log = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 const configPath = new URL('../../../config/tx-01.json', import.meta.url);
-const { config } = loadConfig(JSON.parse(readFileSync(configPath, 'utf8')));
+const { config, sources } = loadConfig(JSON.parse(readFileSync(configPath, 'utf8')));
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
 
@@ -19,6 +19,7 @@ const srv = createServer({
   dbPath: process.env.DB_PATH ?? 'data/twin.db',
   nowWall: () => Date.now(),
   logger: log,
+  sources,
 });
 const server = await srv.listen(port, host);
 log.info(

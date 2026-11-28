@@ -45,6 +45,7 @@ export type Arrival = 'in_order' | 'buffered' | 'late';
 export interface AppliedFrame {
   readonly frame: Frame;
   readonly out: EdgeApplied | DgaApplied | null;
+  readonly arrival: Arrival;
 }
 
 export interface IngestDeps {
@@ -270,8 +271,9 @@ export class Ingest {
     const retrospective = f.buffered === true;
     const out = this.#d.core.apply(f, { retrospective });
     this.#lastApplied.set(f.deviceId, f.seq);
-    this.#queueWrite(f, retrospective ? 'buffered' : 'in_order', out);
-    this.#d.onApplied?.({ frame: f, out });
+    const arrival: Arrival = retrospective ? 'buffered' : 'in_order';
+    this.#queueWrite(f, arrival, out);
+    this.#d.onApplied?.({ frame: f, out, arrival });
   }
 
   #queueWrite(f: Frame, arrival: Arrival, out: EdgeApplied | DgaApplied | null): void {
