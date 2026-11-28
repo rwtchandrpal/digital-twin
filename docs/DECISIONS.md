@@ -74,3 +74,30 @@ Dated entries: what was chosen, what was rejected, and why. Section references (
   5. **Step-size invariance:** documented cases stay at ≤ 0.3 K; a property test over the operating envelope (load step 0–1.5 pu, θa −10…45 °C, either stage, 1 h) uses ≤ 0.5 K. Extreme 0 → 2.0 pu steps reach 0.63 K.
 - **Rejected:** Keeping the old values and widening tolerances to make them pass; keeping the 3.1 K step bound with an invented time window; testing 124.6 as a plant value.
 - **Why:** (1) The old overload times were consistent only with a start-of-step time stamp, which contradicts the step case (5/12/22). They passed at exactly the ±1 min edge, and the 140 °C value is not resolvable to ±1 min at all. (2) The 3.1 K bound had no window: the residual passes 3.1 K at ~411 min and settles at the 1.4 pu steady value of 3.17 K, which the 3.5 K steady bound already allows. The bound that matters is 2× margin to the 7 K `COOL.RESIDUAL` threshold. (3) The 124.6 figure was the twin's ONAN steady state, mislabelled as measured. (4) 88.7 °C assumed fans always on; the real twin and plant run the 65/50 °C controller, which turns fans off overnight and gives a hotter evening peak. (5) Explicit-Euler error grows with the size of the load step. A single 0.3 K bound over the whole envelope would fail on physics, not on a units bug; 0.63 K at the extreme is still well below the 2 K alarm deadband. (§4.1, P1, P4)
+
+## 28 Nov 2026: P2 spec clarifications (DGA status, Duval gate on-delay, DGA noise, episode close)
+
+- **Status for "all gases in L1 + a rate exceedance" = Status 2 [D].**
+  - **Chosen:** Status 2. Status 1 requires "no rate exceedance" (§4.4), and rising gas is not yet above any level band, so it sits one step up, not two.
+  - **Rejected:** Status 1 (contradicts the §4.4 definition); Status 3 (§4.4 reserves 3 for a level above L3, or above L1 _and_ a rate exceedance).
+  - **Why:** §4.4 leaves this case undefined, and it is the main THERMAL_FAULT path: the gate opens at day 0.5 on rate alone while CH₄ is still ≈ 30 ppm. Open for P3: whether `DGA.STATUS` raises a warning at this Status 2, or only at 3 because `DGA.RATE.<gas>` already covers the phase, is an alarm-budget decision.
+- **Duval gate on-delay: `duval.gate.onDelaySamples = 2` [D].**
+  - **Chosen:** the gate condition's abnormal part (status ≥ 2, or a rate exceedance) must hold on 2 consecutive DGA samples. The DGA episode opens on the same run, with onset = the timestamp of the **first** sample of that run (the 7-day baseline ends there). The s ≥ 10 ppm sum check stays per point, with no delay.
+  - **Rejected:** opening on a single sample. One borderline sample would open an episode that then needs 48 h to close.
+  - **Why:** the 2-sample on-delay was used in the 28 Nov THERMAL_FAULT gate simulation (gate opens day 0.50 at 20 ppm/day) but had no config key. It is now in config with a zod field.
+- **DGA measurement noise: Gaussian, σ = max(1.5 % · C, 0.05 ppm for C₂H₂) (`sim.noise.dgaRelSigma = 0.015`, `sim.noise.c2h2FloorSigmaPpm = 0.05`) [D].**
+  - **Chosen:** read §4.4's "±3 % relative, plus a 0.1 ppm absolute floor for C₂H₂" as ±2σ (≈ 95 %). Assumption: analyser datasheets quote ± accuracy without a confidence level; ±2σ (≈ 95 %) is our reading [D]. So σ = 1.5 % of the true value, and the C₂H₂ floor is σ = 0.05 ppm: one spec line, one convention. The P4 simulator and the P2 tests both read `sim.noise`.
+  - **Rejected:** Gaussian σ = 3 % (treats a quoted ± tolerance as one standard deviation, which overstates the noise ~2×); uniform ±3 % (bounded noise is not how analyser error behaves); a 0.1 ppm σ floor (applies a different reading to the floor than to the relative term in the same spec line).
+  - **Consequence of the floor:** at the gate's ~10 ppm incremental sum, the T1-stage C₂H₂ increment is ~0.2 ppm (2 %), and the T1 boundary (4 %) is ~0.4 ppm. A 0.1 ppm σ would put that boundary only 2σ from the T1-stage 2 %; 0.05 ppm puts it 4σ away.
+  - **Config:** `dga.measurementNoise` (relativePct 3, c2h2FloorPpm 0.1) is deleted. Nothing in `packages/domain/src` read it (it was the simulator's noise, not the twin's assumed noise). The source spec is kept as the `sim.noise.note` string.
+  - **Evidence (behaviour, not justification):** a 1,000-seed sweep in `dga.test.ts`, one 24 h window of hourly samples per seed (1,000 OLS evaluations per gas; 23,000 consecutive-pair C₂H₂ checks):
+
+    | Level                  | H₂       | CH₄      | C₂H₆     | C₂H₄     | CO            | C₂H₂ (check) |
+    | ---------------------- | -------- | -------- | -------- | -------- | ------------- | ------------ |
+    | Background (§4.4 C_bg) | 0 / 1000 | 0 / 1000 | 0 / 1000 | 0 / 1000 | 0 / 1000      | 0 / 23000    |
+    | L3 lower edge          | 0 / 1000 | 0 / 1000 | 0 / 1000 | 0 / 1000 | n/a (no band) | 0 / 23000    |
+- **DGA episode close: status 1 and no rate exceedance for `duval.episode.closeAfterNormalH = 48` sim-hours [D].**
+  - **Chosen:** the clock starts at the first normal sample after the episode opens and is measured in sim time (not as a sample count). Any abnormal sample restarts it. On close, onset and baseline are cleared, so the next episode takes a fresh 7-day baseline.
+  - **Rate exceedance means a rising gas only (slope > +limit).** A gas decaying after a fault clears (e.g. −20 ppm/day) is not an exceedance, so the episode can close.
+  - **Rejected:** closing on the first normal sample (one quiet sample mid-fault would reset the baseline and the incremental trajectory); sample-count delays (they change meaning if `sim.clock.dgaPeriodMin` changes); |slope| > limit (an episode would never close while the gas decays).
+  - **Why:** the architecture defines when an episode opens but not when it closes. 48 h is two full 24 h OLS windows, so a closed episode means a full day of rates computed entirely from post-fault data, plus a day of margin. The keys were added in P0.1; this records the rule.

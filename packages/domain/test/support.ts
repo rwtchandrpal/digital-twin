@@ -49,6 +49,47 @@ export function weekdayLoadPu(cfg: TxConfig, hour: number): number {
   return l.basePu + peak(l.morningPeak) + peak(l.eveningPeak);
 }
 
+/** mulberry32 seeded PRNG in [0, 1). Test-only copy; the simulator owns the real one (P4). */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Standard normal via Box–Muller (one value per call; the second is discarded for simplicity). */
+export function gaussian(rng: () => number): number {
+  const u = 1 - rng(); // (0, 1], so log(u) is finite
+  const v = rng();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+/**
+ * DGA measurement noise model for the tests (P2 spec clarification, 28 Nov):
+ * Gaussian, σ = sim.noise.dgaRelSigma × true value. For C₂H₂, σ is floored at
+ * sim.noise.c2h2FloorSigmaPpm. Both come from the §4.4 "±3 %, 0.1 ppm floor" spec read as ±2σ.
+ * Clamped at 0 ppm, as an analyser cannot read negative. Test-only copy; P4 owns the real one.
+ */
+export function noisyPpm(
+  cfg: TxConfig,
+  trueValuePpm: number,
+  rng: () => number,
+  isC2h2 = false,
+): number {
+  const rel = cfg.sim.noise.dgaRelSigma * trueValuePpm;
+  const sigma = isC2h2 ? Math.max(rel, cfg.sim.noise.c2h2FloorSigmaPpm) : rel;
+  return Math.max(0, trueValuePpm + sigma * gaussian(rng));
+}
+
+export const MS_PER_HOUR = 3_600_000;
+export const MS_PER_DAY = 86_400_000;
+/** A realistic sim-time epoch (2026-11-28T00:00Z) so tests exercise large epoch-ms values. */
+export const T0_MS = Date.UTC(2026, 10, 28);
+
 /** |actual − expected| ≤ tol, with a readable failure message. */
 export function expectWithin(
   actual: number | null | undefined,
@@ -72,4 +113,9 @@ export function must<T>(v: T | null | undefined, label: string): T {
   if (v === null || v === undefined)
     throw new Error(`${label}: expected a value, got ${String(v)}`);
   return v;
+}
+
+/** `arr.at(i)` (negative counts from the end), non-undefined with a named failure. */
+export function at<T>(arr: readonly T[], i: number): T {
+  return must(arr.at(i), `element [${i}] of ${arr.length}`);
 }

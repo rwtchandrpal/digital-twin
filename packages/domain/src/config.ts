@@ -193,7 +193,6 @@ const dga = z.strictObject({
       co2: tagged,
     }),
   }),
-  measurementNoise: z.strictObject({ relativePct: tagged, c2h2FloorPpm: tagged }),
   bandsPpm: z.strictObject({
     h2: gasBand,
     ch4: gasBand,
@@ -230,6 +229,8 @@ const dga = z.strictObject({
 const duval = z.strictObject({
   gate: z.strictObject({
     minSumPpm: tagged,
+    /** Consecutive abnormal DGA samples before the gate (and the episode) open. */
+    onDelaySamples: tagged,
     sumBasis: z.literal('perPoint'),
     sumBasisNote: z.string().min(1),
   }),
@@ -480,6 +481,15 @@ const sim = z.strictObject({
     weekendFactor: tagged,
     ar1Phi: tagged,
     ar1SigmaPct: tagged,
+  }),
+  /**
+   * DGA measurement noise, Gaussian. §4.4 "±3 % relative, 0.1 ppm floor for C₂H₂" read as ±2σ:
+   * σ = dgaRelSigma × C, floored at c2h2FloorSigmaPpm for C₂H₂.
+   */
+  noise: z.strictObject({
+    dgaRelSigma: tagged,
+    c2h2FloorSigmaPpm: tagged,
+    note: z.string().min(1),
   }),
   sensorNoise: z.strictObject({ temperatureSigmaC: tagged, hotSpotFoSigmaC: tagged }),
   scenarios: z.strictObject({

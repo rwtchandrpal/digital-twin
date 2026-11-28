@@ -115,10 +115,6 @@
         "co2": { "value": 30, "src": "design" }
       }
     },
-    "measurementNoise": {
-      "relativePct": { "value": 3, "src": "design" },
-      "c2h2FloorPpm": { "value": 0.1, "src": "design" }
-    },
     "bandsPpm": {
       "h2": {
         "l2From": { "value": 80, "src": "verified" },
@@ -176,6 +172,7 @@
   "duval": {
     "gate": {
       "minSumPpm": { "value": 10, "src": "design" },
+      "onDelaySamples": { "value": 2, "src": "design" },
       "sumBasis": "perPoint",
       "sumBasisNote": "incremental sum gates the incremental point; cumulative sum gates the cumulative point"
     },
@@ -500,6 +497,11 @@
       "weekendFactor": { "value": 0.85, "src": "design" },
       "ar1Phi": { "value": 0.95, "src": "design" },
       "ar1SigmaPct": { "value": 3, "src": "design" }
+    },
+    "noise": {
+      "dgaRelSigma": { "value": 0.015, "src": "design" },
+      "c2h2FloorSigmaPpm": { "value": 0.05, "src": "design" },
+      "note": "DGA analyser noise, Gaussian: sigma = max(dgaRelSigma * C, c2h2FloorSigmaPpm for C2H2). Source spec: ±3 % relative, 0.1 ppm floor (architecture §4.4), read as ±2σ (≈95 %) [D]"
     },
     "sensorNoise": {
       "temperatureSigmaC": { "value": 0.3, "src": "design" },
