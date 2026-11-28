@@ -193,7 +193,7 @@ At boot the **real simulator runs through the real ingest + twin core** in fast-
 
 **Seeded incidents** (so history and playback have something to show):
 1. **Day −21, 18:00–21:00:** overload 1.40 pu. Raises hot-spot info/warning/alarm, then clears.
-2. **Day −12, 6 h:** PD activity burst ×4 baseline. Raises a PD warning and a small H₂ rise that stays in band L1.
+2. **Day −12, 02:00–08:00 SIM (6 h) [revised 28 Nov, see DECISIONS.md]:** PD activity burst ×4 baseline. Raises a PD warning and a small H₂ rise that stays in band L1.
 
 **Persistence caveat:** Render's free disk is ephemeral. On restart the seed regenerates identically, because the PRNG is seeded, but operator acks and injected scenarios are lost. Stated in the README.
 
@@ -321,7 +321,7 @@ The rule classifier and the polygons agreed on **200,000 / 200,000** random poin
 1. **Normal-threshold gate (IEC 60599 principle: interpret only abnormal DGA) [C/D].** Duval runs only when status ≥ 2, or a rate exceedance exists, **and** `s ≥ 10 ppm`. Without the gate, the healthy background (CH₄ 20, C₂H₄ 10, C₂H₂ 0.3) classifies as **T2** [✓ calc]. That is a false diagnosis, and it shows why the triangle has no normal zone.
 2. **Incremental Duval [C/D].** Once detection opens an episode, classify the **increase since onset** (gases minus the 7-day median before onset). This stops the background masking an early T1. The UI shows the incremental point and its trajectory, and the cumulative point as a hollow marker.
 
-**Paper involvement:** CO₂/CO < 3 together with rising CO → reason code `PAPER_INVOLVED` [C].
+**Paper involvement:** CO₂/CO < 3 together with rising CO → reason code `PAPER_INVOLVED` [C]. The ratio uses incremental values (gas minus the pre-onset baseline) while a DGA episode is open, and cumulative values otherwise. "Rising CO" = 24 h OLS slope of CO > 10 ppm/day (≥ 6 samples) [revised 28 Nov, see DECISIONS.md].
 
 ### 4.5 Partial discharge
 
@@ -457,7 +457,7 @@ interface AlarmExplanation {
 |---|---|---|---|
 | `OVERLOAD` | Load override K = 1.2–1.5 pu for 2–6 h | K, duration | `THERM.HS` info → alarm in ~29 min at 1.4 pu [✓ calc], `LOAD.OVER`, V ≫ 1, LoL step, derate recommendation |
 | `COOLING_DEGRADATION` | Forced-air effect lost 50–100 %: S_stage,ONAF → 100 − 40·sev MVA, τo blends to ONAN. `fan_cmd` still reads ON | sev 0.5–1.0 | `COOL.RESIDUAL` alarm ~45 min after onset at 85 MVA (residual > 7 K at 15 min + 30 min on-delay) [✓ calc]. Then `THERM.TO`/`THERM.HS`. Recommendation "derate to 0.77 pu" |
-| `THERMAL_FAULT` | Gas generation ramps over 5 sim-days: stage 1 ratio CH₄:C₂H₄:C₂H₂ = 85:13:2 → stage 2 60:38:2 → stage 3 25:72:3 (each verified in-zone [✓ calc]). Total 5–20 ppm/day. Optional CO rise (paper) | rate | `DGA.RATE.*` → `DGA.STATUS` 2 → 3. Incremental Duval **T1 → T2 → T3**. HI Very Good → Poor with codes |
+| `THERMAL_FAULT` | Gas generation in stages: stage 1 ratio CH₄:C₂H₄:C₂H₂ = 85:13:2 → stage 2 60:38:2 → stage 3 25:72:3 (each verified in-zone [✓ calc]). Stage timing: stage 1 = 1.0 d, stage 2 = 0.75 d, stage 3 until cleared. Optional CO rise (paper) [revised 28 Nov, see DECISIONS.md] | rate: 15–20 ppm/day (default 20) [revised 28 Nov, see DECISIONS.md] | `DGA.RATE.*` → `DGA.STATUS` 2 → 3. Incremental Duval **T1 → T2 → T3**. HI Very Good → Poor with codes |
 | `ARCING` | Over 6 h: C₂H₂ +10–50 ppm, H₂ +50–200, ratio 15:30:55 (D2 [✓ calc]) | magnitude | `DGA.C2H2` critical at first sample. Duval D2. DGA factor = 0 → **HI capped ≤ 30** |
 | `PD_ACTIVITY` | PD median ×2–10, pulse rate ×5, H₂ +1–5 ppm/day | multiplier | `PD.LEVEL` warn → alarm. `PD_CONFIRMED_BY_H2`. Duval **PD** once increments accumulate |
 | `SENSOR_STUCK` | FO hot-spot channel frozen at its last value | — | `SENSOR.hotspot_fo` (slate). Ageing falls back to the model. HI restricted. **No** asset alarm |
