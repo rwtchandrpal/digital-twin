@@ -1,0 +1,428 @@
+/* Base CSS — architecture §9.3 typography, §9.4 layout, §9.5 states, §9.6 accessibility.
+   No gradients, shadows or animation except the 1 Hz live dot (off under reduced motion). */
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.num,
+.kpi,
+.ts,
+td.num,
+.chart-readout {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- layout (§9.4) */
+.page {
+  padding: var(--space-6);
+  display: grid;
+  gap: var(--space-4);
+}
+.band {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.band > * {
+  grid-column: 1 / -1;
+}
+@media (min-width: 1280px) {
+  .band1 > :nth-child(1) {
+    grid-column: span 3;
+  }
+  .band1 > :nth-child(2) {
+    grid-column: span 5;
+  }
+  .band1 > :nth-child(3) {
+    grid-column: span 4;
+  }
+  .band2 > :nth-child(1) {
+    grid-column: span 5;
+  }
+  .band2 > :nth-child(2) {
+    grid-column: span 4;
+  }
+  .band2 > :nth-child(3) {
+    grid-column: span 3;
+  }
+}
+
+.panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  min-width: 0;
+}
+.panel-title {
+  margin: 0 0 var(--space-3);
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+.muted {
+  color: var(--text-muted);
+}
+.caption {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- top bar (§9.5) */
+.topbar {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  padding: var(--space-3) var(--space-6);
+  display: grid;
+  gap: var(--space-2);
+}
+.topbar h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.topbar .spacer {
+  flex: 1;
+}
+.live-ind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+  font-size: 13px;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+.dot.pulse {
+  animation: pulse 1s steps(2, jump-none) infinite;
+}
+@keyframes pulse {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot.pulse {
+    animation: none;
+  }
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.seg button {
+  border: 0;
+  background: var(--bg-surface);
+  padding: 4px 10px;
+  cursor: pointer;
+  border-right: 1px solid var(--border-strong);
+}
+.seg button:last-child {
+  border-right: 0;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--action);
+  color: #ffffff;
+}
+.seg button:hover:not([aria-pressed='true']) {
+  background: var(--bg-subtle);
+}
+
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.btn:hover {
+  background: var(--bg-subtle);
+}
+.btn.primary {
+  background: var(--action);
+  border-color: var(--action);
+  color: #ffffff;
+}
+.btn.primary:hover {
+  background: var(--action-hover);
+}
+.btn.link {
+  border: 0;
+  background: none;
+  color: var(--action);
+  padding: 0;
+  text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------- tags, badges (§9.2 pairs) */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.tag.ok {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  border-color: transparent;
+}
+.tag.warn {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border-color: transparent;
+}
+.tag.crit {
+  background: var(--crit-bg);
+  color: var(--crit-fg);
+  border-color: transparent;
+}
+.tag.off {
+  background: var(--off-bg);
+  color: var(--off-fg);
+  border-color: transparent;
+}
+.chip {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+.badge-unack {
+  cursor: pointer;
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- KPI tile (§9.5) */
+.kpis {
+  display: grid;
+  gap: var(--space-3);
+}
+.kpi-tile {
+  border: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+}
+.kpi-tile.s-warning {
+  border-left-color: var(--warn);
+}
+.kpi-tile.s-alarm,
+.kpi-tile.s-critical {
+  border-left-color: var(--crit);
+}
+.kpi-tile.s-sensor {
+  border-left-color: var(--offline);
+}
+.kpi-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.kpi {
+  font-size: 28px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.kpi .unit {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.kpi-sub {
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- states (§9.5) */
+.skeleton {
+  background: var(--bg-subtle);
+  border-radius: 4px;
+  color: transparent;
+  user-select: none;
+}
+.skeleton-block {
+  background: var(--bg-subtle);
+  border-radius: var(--radius);
+  min-height: 120px;
+}
+.stale,
+.stale .kpi,
+.stale .unit {
+  color: var(--offline) !important;
+}
+.stale-note {
+  font-size: 12px;
+  color: var(--off-fg);
+}
+.empty {
+  color: var(--text-muted);
+  padding: var(--space-4) 0;
+}
+
+/* ---------------------------------------------------------------- panels */
+.gauge-num {
+  font-size: 40px;
+  font-weight: 600;
+}
+.finding {
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+}
+.finding ul {
+  margin: var(--space-2) 0 0;
+  padding-left: 18px;
+}
+.tabs {
+  display: inline-flex;
+  gap: 2px;
+}
+.chart {
+  width: 100%;
+  height: 300px;
+}
+.chart-sm {
+  width: 100%;
+  height: 160px;
+}
+.chart-readout {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: var(--space-2);
+}
+.banner-muted {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+table.gas {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+table.gas th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  padding: 2px 4px;
+}
+table.gas td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+}
+table.gas td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.playback-banner {
+  background: var(--playback-bg);
+  color: var(--playback-fg);
+  padding: var(--space-2) var(--space-6);
+  font-weight: 600;
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+.topbar.playback {
+  border-bottom: 3px solid var(--warn);
+}
+
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 400px;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-strong);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+}
+.drawer header {
+  background: var(--bg-subtle);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.drawer .body {
+  padding: var(--space-4);
+}
+
+svg text {
+  font-family: inherit;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

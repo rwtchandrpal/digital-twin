@@ -27,6 +27,18 @@ curl.exe http://localhost:3000/api/v1/healthz
 curl.exe -N http://localhost:3000/api/v1/stream
 ```
 
+**Dashboard (dev).** In a second terminal, with the server running:
+
+```powershell
+npm run dev:web
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` to `http://localhost:3000` (override with the `TWIN_SERVER` environment variable), so the app is same-origin and the SSE stream passes through unbuffered (the server's stream route has no compression). React StrictMode is on in dev, and the SSE client closes its connection in the effect cleanup, so the double mount leaves one stream.
+
+**Dashboard (built).** `npm run build` writes `apps/web/dist`. A server started afterwards serves it at `http://localhost:3000/` with an SPA fallback (restart the server after a rebuild; it checks for `dist` at boot).
+
+SIM timestamps are shown in `Asia/Kolkata` (`assumptions.site.timeZone`), whatever the browser's zone.
+
 ### Docker
 
 _Placeholder until P8._

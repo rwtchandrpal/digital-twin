@@ -207,13 +207,13 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 **Files:** `apps/web/src/{styles/tokens.css, store.ts, api.ts, sse.ts, components/*, panels/*}`
 
 **Checklist**
-- [ ] Tokens + base CSS from §9.2/§9.3 (tabular-nums utility, fixed-precision formatters in one `format.ts`)
-- [ ] Zustand store: `mode: 'live' | 'playback'`, live snapshot, ring buffers (3,600 points), alarms, connection state
-- [ ] SSE client: snapshot/tick/alarm/health/dga/scenario/clock/resync handlers, reconnect state, `?since=` on manual reconnect, StrictMode-safe
-- [ ] Top bar (asset header, live indicator, SIM clock, speed segmented control, playback toggle, unack badge, drawer button)
-- [ ] Band 1: HI gauge (SVG) + principal finding with details, schematic SVG (component colouring rules §9.5), KPI tiles (load/MVA/A, loss of life + 24 h equivalent, RUL nominal + DP illustrative)
-- [ ] Band 2: hot-spot chart (ECharts: measured/model/band/load, threshold markLines, forecast readout), Duval panel (SVG from `DUVAL_ZONES`, gate banner, trajectory, gas table), PD panel
-- [ ] Range tabs on the hot-spot chart (1 h/24 h/7 d/30 d) fetching `/telemetry`
+- [x] Tokens + base CSS from §9.2/§9.3 (tabular-nums utility, fixed-precision formatters in one `format.ts`)
+- [x] Zustand store: `mode: 'live' | 'playback'`, live snapshot, ring buffers (3,600 points), alarms, connection state
+- [x] SSE client: snapshot/tick/alarm/health/dga/scenario/clock/resync handlers, reconnect state, `?since=` on manual reconnect, StrictMode-safe
+- [x] Top bar (asset header, live indicator, SIM clock, speed segmented control, playback toggle, unack badge, drawer button)
+- [x] Band 1: HI gauge (SVG) + principal finding with details, schematic SVG (component colouring rules §9.5), KPI tiles (load/MVA/A, loss of life + 24 h equivalent, RUL nominal + DP illustrative)
+- [x] Band 2: hot-spot chart (ECharts: measured/model/band/load, threshold markLines, forecast readout), Duval panel (SVG from `DUVAL_ZONES`, gate banner, trajectory, gas table), PD panel
+- [x] Range tabs on the hot-spot chart (1 h/24 h/7 d/30 d) fetching `/telemetry`
 
 **Verification criteria**
 - [ ] **Colour-by-exception audit:** in the healthy state, take a screenshot. The only saturated colours visible should be the green HI arc, the green OK/LIVE dots and blue controls. No red or amber anywhere

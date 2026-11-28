@@ -1,0 +1,23 @@
+/* Design tokens — architecture §9.2 (exact values, kept verbatim: excluded from Prettier).
+   Saturated status colours are for non-text graphics only; status text uses the -fg on -bg pairs. */
+:root {
+  /* canvas & surfaces */
+  --bg-canvas: #F8FAFC;   --bg-surface: #FFFFFF;   --bg-subtle: #F1F5F9;
+  --border: #E2E8F0;      --border-strong: #CBD5E1;
+  /* text */
+  --text-primary: #0F172A; --text-secondary: #1E293B; --text-muted: #475569;
+  /* interactive (controls only, never status) */
+  --action: #2563EB; --action-hover: #1D4ED8; --focus-ring: #93C5FD;
+  /* status: saturated (indicators, bars, borders, gauge arcs, icons) */
+  --ok: #16A34A; --warn: #D97706; --crit: #DC2626; --offline: #64748B;
+  /* status: text-on-tint pairs (badges, banners) */
+  --ok-bg: #F0FDF4;   --ok-fg: #15803D;
+  --warn-bg: #FFFBEB; --warn-fg: #B45309;
+  --crit-bg: #FEF2F2; --crit-fg: #B91C1C;
+  --off-bg: #F1F5F9;  --off-fg: #475569;
+  /* playback */
+  --playback-bg: #FDE68A; --playback-fg: #0F172A;
+  /* spacing & shape */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius: 6px; --shadow: none;
+}

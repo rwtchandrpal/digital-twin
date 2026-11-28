@@ -3,14 +3,27 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "TX-01 operator dashboard (placeholder until P6)",
+  "description": "TX-01 operator dashboard (React + Vite)",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
   "dependencies": {
-    "@twin/domain": "*"
+    "@twin/domain": "*",
+    "echarts": "6.1.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "6.3.0",
+    "vite": "8.4.0"
   }
 }

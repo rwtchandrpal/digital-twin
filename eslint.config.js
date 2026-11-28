@@ -20,6 +20,11 @@ export default tseslint.config(
     },
   },
   {
+    // P6: the dashboard runs in the browser.
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     // CLAUDE.md: packages/domain is pure. No I/O, no wall clock, no unseeded randomness.
     // Globs resolve relative to this file, whichever workspace ESLint runs from.
     files: ['packages/domain/src/**/*.ts'],

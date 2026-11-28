@@ -476,3 +476,18 @@ All are **user decisions** on the AI's P6 findings unless marked "AI choice, for
   - **Resync:** clears the ring buffers and live state first, then refetches `/asset` (t0 changes on restart), `/state` and the visible history.
   - **RUL** is computed in the browser with the domain's `rulNominalYears(lol_h)`.
 - (§6.4, §6.5, §9.3, §9.5, config, P6)
+
+## 28 Nov 2026: P6 implementation notes (AI choices, for review) and one spec conflict
+
+- **Spec conflict for review (not resolved by the AI):** §9.5 specifies the hot-spot threshold `markLine`s as 110 amber, 120 red, 140 red (thicker), and the PD 2×/5× lines follow the same rule. The P6 criterion "colour-by-exception audit" says the healthy screen shows no red or amber anywhere. Both cannot hold. **Implemented: §9.5 as written** (threshold lines coloured, everything else neutral when healthy). Options: (a) keep, and reword the audit to "no red or amber except threshold reference lines"; (b) draw thresholds in neutral greys with distinct dash patterns and colour a line only once it is crossed.
+- **Duval hollow cumulative marker** is drawn only when that point is evaluated (`duvalCumulative.evaluated`). A healthy background classifies as T2 (§4.4), and a marker in T2 under a "Not evaluated" banner still reads as a diagnosis. The trajectory and the latest incremental point follow §9.5 unchanged.
+- **Schematic colouring** uses every open instance (`state <> 'NORMAL'`, so RTN_UNACK too) as written into §9.5; info alerts are neutral. Severity order critical > alarm > warning > sensor.
+- **Stale display:** values are greyed with "stale since hh:mm" while the stream is not live (since = the frozen SIM time) or while `COMMS.STALE.*` is active (since = its raise time).
+- **Hot-spot chart:** the min/max band is drawn for buckets ≥ 1 min on the 24 h / 7 d / 30 d tabs. The residual area (measured − model, stacked on the model) appears only while `COOL.RESIDUAL` is ACTIVE (not RTN_UNACK). Scenario flags come from `GET /events` in the window plus the store's active scenarios. Threshold labels read `value °C · standardRef.id [C|D]` from the rule's `standardRef.confidence`.
+- **Hot-spot KPI tile** added beside the three §9.4 tiles (FO value, `model` tag when the FO probe's `SENSOR.hotspot_fo_c` is open and the model value is shown). Loss of life and RUL carry `Check` because `ageing.normalLifeH` is src `check` (from `/asset` sources).
+- **PD panel** refetches the 24 h raw window when the sim hour changes (≥ 5 wall-s apart). The panel shows the rolling hour from history next to the core's `mean1hPc` (the decision's cross-check, visible on screen; 21 vs 21 pC and 22 vs 21 pC in the local runs).
+- **Watchdog trigger:** heartbeat comments never reach EventSource handlers, so the 5 s watchdog relies on the 1 Hz ticks (sent while paused too). Measured locally: RECONNECTING 3.9 s after the server was killed.
+- **Web tests** run in the Node environment against pure modules; Node 22's global `Event`/`MessageEvent` back the fake EventSource. No jsdom.
+- **Bundle:** one 830 kB chunk (275 kB gzip: React, ECharts core with Line/Bar, zod via the domain index). `chunkSizeWarningLimit` raised to 1,200 kB rather than code-splitting a single-page console.
+- **Simulator drawer and playback** exist as labelled placeholders (button, Esc/`L` keys, banner with Return to Live); their content is P7.
+- (§9.5, P6)
