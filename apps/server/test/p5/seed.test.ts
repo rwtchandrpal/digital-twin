@@ -7,9 +7,12 @@
  *  - Seed watermark W_edge = 41,760 (last seq of the rollup-only tier), W_dga = 0 (§3.2).
  *  - Raw edge rows 1,380 + 3,600 = 4,980; DGA rows 720 (30 d × 24); HI snapshots on the 15-min
  *    grid t0 − 30 d + k·15 min, k = 1…2,880 → 2,880 (plus any band/restricted-change snapshots).
- *  - Rollups: 2,880 full 15-min buckets in [t0 − 30 d, t0) (§3.2 [revised]) + the bucket that
- *    starts at t0, holding only the frame stamped exactly t0 (n = 1): 2,881 rows in total.
- *    (FLAGGED for review: buckets are epoch-aligned [start, start + 15 min).)
+ *  - Rollups (§3.2 [revised 28 Nov], DECISIONS (k)): frames are stamped at step end, so the seed
+ *    covers (t0 − 30 d, t0] and the count depends on t0 mod 15 min (2,880 when t0 is on minute
+ *    14/29/44/59, else 2,881; the first bucket is usually partial too). Asserted as invariants,
+ *    for t0 on a quarter-hour and on minute 14: (a) buckets contiguous, no gaps; (b) Σ n =
+ *    46,740 = frames through the core; (c) the t0 frame is in the open (last) bucket.
+ *    First live frame: ts = t0 + 60 s, seq = last seed seq (46,740) + 1, no PK collision at t0.
  *  - Incidents at site-local clock times (§3.2 [revised]): OVERLOAD day −21 local 18:00–21:00,
  *    PD_ACTIVITY day −12 local 02:00–08:00, for any t0 (two t0s at different times of day).
  *  - Day −21: THERM.HS transitions inside the incident window, reaching severity 'alarm'
@@ -32,7 +35,7 @@ import type { Frame } from '@twin/domain';
 import type { TwinServer } from '../../src/app.js';
 import { seedIncidentWindows } from '../../src/seed.js';
 import { config, MS_PER_DAY, MS_PER_HOUR, MS_PER_MIN, report, sha256 } from '../support.js';
-import { BOOT_WALL_MS, count, makeServer, nn } from './support.js';
+import { BOOT_WALL_MS, count, makeServer, nn, tickN, type WallClock } from './support.js';
 
 const cfg = config();
 const OFFSET_MS = cfg.assumptions.site.utcOffsetMin * MS_PER_MIN;
@@ -100,6 +103,68 @@ describe('seeded incidents at site-local times (§3.2 [revised 28 Nov])', () => 
   });
 });
 
+const BUCKET_MS = 15 * MS_PER_MIN;
+
+describe.each([
+  ['on a quarter-hour', 0],
+  ['on minute 14', 14],
+])(
+  'seed rollups and the t0 boundary, t0 %s (§3.2 [revised 28 Nov], DECISIONS (k))',
+  (_l, offMin) => {
+    let s: TwinServer;
+    let w: WallClock;
+    let t: number;
+    beforeAll(() => {
+      ({ srv: s, wall: w } = makeServer({ seed: true, t0Ms: BOOT_WALL_MS + offMin * MS_PER_MIN }));
+      t = s.t0Ms;
+    });
+    afterAll(() => s.close());
+
+    it('(a) contiguous buckets, (b) Σ n = frames through the core, (c) t0 frame in the open bucket', () => {
+      const rows = s.db
+        .prepare('SELECT bucket_ts AS b, n FROM telemetry_15m ORDER BY bucket_ts')
+        .all() as { b: number; n: number }[];
+      const first = nn(rows[0]);
+      const last = nn(rows.at(-1));
+      // (a)
+      rows.forEach((r, i) => expect(r.b).toBe(first.b + i * BUCKET_MS));
+      expect(first.b).toBe(Math.floor((t - 30 * MS_PER_DAY + MS_PER_MIN) / BUCKET_MS) * BUCKET_MS);
+      // (b)
+      expect(rows.reduce((a, r) => a + r.n, 0)).toBe(46_740);
+      expect(s.seed.edgeFrames).toBe(46_740);
+      // (c)
+      expect(last.b).toBeLessThanOrEqual(t);
+      expect(t).toBeLessThan(last.b + BUCKET_MS);
+      // The last seed hour is at 1-s frames, all kept raw: the open bucket's n = its raw rows,
+      // including the frame stamped exactly t0 (quarter-hour t0: n = 1; minute 14: 14·60 + 1 = 841).
+      expect(last.n).toBe(
+        count(s, 'SELECT count(*) FROM telemetry WHERE ts >= ? AND ts <= ?', last.b, t),
+      );
+      expect(last.n).toBe(offMin * 60 + 1);
+      report(
+        `P5 seed rollups, t0 ${_l}: ${rows.length} buckets, first n ${first.n}, last n ${last.n}`,
+      );
+    });
+
+    it('first live frame: ts = t0 + 60 s, seq = last seed seq + 1, no collision at t0', () => {
+      const lastSeedSeq = count(s, "SELECT max(seq) FROM telemetry WHERE device_id = 'edge-1'");
+      expect(lastSeedSeq).toBe(46_740);
+      expect(count(s, 'SELECT count(*) FROM telemetry WHERE ts = ?', t)).toBe(1);
+      const before = s.stats();
+      tickN(s, w, 1);
+      const live = s.db
+        .prepare("SELECT ts, seq FROM telemetry WHERE device_id = 'edge-1' AND ts > ? ORDER BY ts")
+        .all(t) as { ts: number; seq: number }[];
+      expect(live[0]).toEqual({ ts: t + MS_PER_MIN, seq: lastSeedSeq + 1 });
+      expect(count(s, 'SELECT count(*) FROM telemetry WHERE ts = ?', t)).toBe(1);
+      const after = s.stats();
+      expect(after.duplicates).toBe(before.duplicates);
+      expect(after.late).toBe(before.late);
+      expect(after.accepted).toBeGreaterThan(before.accepted);
+    });
+  },
+);
+
 describe('seed row counts (§3.2 [revised 28 Nov])', () => {
   it('frames, watermark, raw rows, DGA, rollups, HI snapshots', () => {
     expect(srv.seed.edgeFrames).toBe(46_740);
@@ -113,17 +178,6 @@ describe('seed row counts (§3.2 [revised 28 Nov])', () => {
     ).toBe(3_600);
     expect(count(srv, 'SELECT min(ts) FROM telemetry')).toBe(t0 - 24 * MS_PER_HOUR + MS_PER_MIN);
     expect(count(srv, 'SELECT count(*) FROM dga_samples')).toBe(720);
-    expect(
-      count(
-        srv,
-        'SELECT count(*) FROM telemetry_15m WHERE bucket_ts >= ? AND bucket_ts < ?',
-        t0 - 30 * MS_PER_DAY,
-        t0,
-      ),
-    ).toBe(2_880);
-    expect(count(srv, 'SELECT count(*) FROM telemetry_15m')).toBe(2_881);
-    expect(count(srv, 'SELECT n FROM telemetry_15m WHERE bucket_ts = ?', t0)).toBe(1);
-    expect(count(srv, 'SELECT sum(n) FROM telemetry_15m')).toBe(46_740);
     expect(
       count(
         srv,

@@ -158,6 +158,8 @@ export class TwinCore {
   #lolH: number;
   #lastEdge: EdgeFrame | null = null;
   #lastEdgePrev: EdgeFrame | null = null;
+  /** FO quality of the last applied edge frame: the held θh source across a gap. */
+  #lastFoGood = false;
   #lastEdgeTs: number | null = null;
   #lastDgaTs: number | null = null;
   #prevC2h2: number | null = null;
@@ -274,8 +276,11 @@ export class TwinCore {
 
     // Thermal model on the measured inputs. Across a gap > maxStepSec (§7.2 [revised 28 Nov]):
     // ⌈gap / maxStepSec⌉ substeps, the previous frame's inputs held on all but the last one.
-    // Ageing integrates over the same substeps (model θh while FO is unknown).
+    // Ageing integrates over the same substeps on the held θh source [D, AI choice, for review]:
+    // the previous frame's FO hot spot if its quality was good, else the model θh.
     const prev = this.#lastEdgePrev;
+    const prevFoGood = this.#lastFoGood;
+    this.#lastFoGood = foGood;
     const nSub =
       prev !== null && dtSec > this.#maxStepSec ? Math.ceil(dtSec / this.#maxStepSec) : 1;
     const subSec = dtSec / nSub;
@@ -283,7 +288,8 @@ export class TwinCore {
     for (let i = 1; i < nSub && prev !== null; i++) {
       const held = this.#model.step(this.#modelInputs(prev.ch), subSec);
       if (held.held) this.stats.heldInputs++;
-      this.#lolH = accumulate(this.#lolH, ageingRate(held.state.hotSpotC, this.cfg.ageing), subH);
+      const heldHotSpotC = prevFoGood ? prev.ch.hotspot_fo_c : held.state.hotSpotC;
+      this.#lolH = accumulate(this.#lolH, ageingRate(heldHotSpotC, this.cfg.ageing), subH);
     }
     const step = this.#model.step(this.#modelInputs(ch), subSec);
     if (step.held) this.stats.heldInputs++;

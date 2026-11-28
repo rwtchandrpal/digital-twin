@@ -2,14 +2,15 @@
  * Gap substeps (DECISIONS 28 Nov P5 (e), architecture §7.2 [revised]):
  * across a gap > maxStepSec the twin runs ⌈gap / maxStepSec⌉ substeps holding the PREVIOUS
  * frame's inputs, the new frame's inputs on the final substep only; ageing integrates over the
- * same substeps (during the held substeps θh = the model hot spot, since FO is unknown there:
- * AI choice, for review).
+ * same substeps, the held ones at the held last good FO hot spot (model θh if that frame's FO
+ * was bad) [D, AI choice, for review; revised 28 Nov on review, was the model θh].
  *
  * Expected values:
  *  (1) 5 sim-h gap at constant inputs, starting mid-transient (load step 0.6 → 1.0 pu just
  *      before the gap) → θh finite and within 0.3 K of a gap-free run at 60 s frames (user
  *      criterion). With identical inputs the substeps reproduce the gap-free run, so ageing
- *      matches Σ V(θh_model)·Δt to 1e-9 relative.
+ *      matches 299·V(FO of the frame before the gap)·Δt + V(θh of the new frame)·Δt to 1e-9
+ *      relative (300 substeps of 60 s).
  *  (2) ×3600 with chaos late (and reorder) on for 30 wall-s → gaps occur, no NaN/NULL model
  *      value on any applied row, no THERM.* alarm of warning severity or above (normal state).
  * Mutation: a single Euler step over the whole gap → (1) fails (dt/(k22·τw) ≈ 21 → divergence).
@@ -63,12 +64,14 @@ describe('gap substeps (§7.2 [revised 28 Nov])', () => {
     expect(Math.abs(endB.model.hotSpotC - endA.model.hotSpotC)).toBeLessThanOrEqual(0.3);
     expect(Math.abs(endB.model.topOilC - endA.model.topOilC)).toBeLessThanOrEqual(0.3);
 
-    // Ageing: held substeps use the model θh (FO unknown), the final substep the frame's source.
+    // Ageing: held substeps at the held last good FO (the frame before the gap, FO good), the
+    // final substep at the new frame's θh source.
+    expect(lastB.hotSpotSource).toBe('fo');
     const dtH = STEP_MS / MS_PER_HOUR;
-    let expected = lolBefore;
-    for (const g of gapFree.slice(0, -1))
-      expected += ageingRate(g.model.hotSpotC, cfg.ageing) * dtH;
-    expected += ageingRate(endB.hotSpotC, cfg.ageing) * dtH;
+    const expected =
+      lolBefore +
+      (GAP_FRAMES - 1) * ageingRate(fo(PRE + 1), cfg.ageing) * dtH +
+      ageingRate(endB.hotSpotC, cfg.ageing) * dtH;
     expect(Math.abs(endB.lolH - expected) / expected).toBeLessThan(1e-9);
   });
 

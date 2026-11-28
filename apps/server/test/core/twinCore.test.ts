@@ -52,14 +52,56 @@ describe('TwinCore edge path', () => {
   it('ageing accumulates from the boot life (28 % of 180,000 h) at V(θh source)', () => {
     const core = new TwinCore(cfg, { speed: 60 });
     const l0 = (cfg.assumptions.lifeConsumedAtBootPct / 100) * cfg.ageing.normalLifeH;
-    // 1-min frames, no gap: across a gap the held substeps would use the model θh (§7.2
-    // [revised 28 Nov]), so the 1 h is fed as 60 contiguous frames. Expected value unchanged.
+    // 1-min frames, no gap (≤ maxStepSec, one step each). The 1-h-gap input is its own test
+    // below (§7.2 [revised 28 Nov] hold rule, DECISIONS 28 Nov (e)). Expected value unchanged.
     core.applyEdge(edge(MON_T0_MS, { hotspot_fo_c: 98 }));
     let r = null;
     for (let m = 1; m <= 60; m++)
       r = core.applyEdge(edge(MON_T0_MS + m * MS_PER_MIN, { hotspot_fo_c: 98 }));
     expect(r?.ageingV).toBeCloseTo(1, 9);
     expect((r?.lolH ?? 0) - l0).toBeCloseTo(1, 9); // 1 h at V = 1
+  });
+
+  // One frame after a 1-h gap (§7.2 [revised 28 Nov], DECISIONS 28 Nov (e)): ⌈3600 / 60⌉ = 60
+  // substeps of 1 min; substeps 1…59 age at the HELD θh source (the previous frame's FO hot
+  // spot if its quality was good, else the model θh), substep 60 at the new frame's θh.
+  // V(θ) = 2^((θ − 98) / 6) (§4.2): V(98) = 1, V(104) = 2.
+  describe('ageing across a 1-h gap (hold rule)', () => {
+    const l0 = (cfg.assumptions.lifeConsumedAtBootPct / 100) * cfg.ageing.normalLifeH;
+    const SUBSTEPS = 60;
+
+    it('FO 98 → 98 (the original P4 input): ΔLoL = (59·1 + 1·1)/60 = 1 h', () => {
+      const core = new TwinCore(cfg, { speed: 60 });
+      core.applyEdge(edge(MON_T0_MS, { hotspot_fo_c: 98 }));
+      const r = core.applyEdge(edge(MON_T0_MS + 60 * MS_PER_MIN, { hotspot_fo_c: 98 }));
+      expect(r?.ageingV).toBeCloseTo(1, 9);
+      expect((r?.lolH ?? 0) - l0).toBeCloseTo(1, 9);
+    });
+
+    it('FO 98 → 104: ΔLoL = (59·V(98) + 1·V(104))/60 = 61/60 h (one Euler step would give 2 h)', () => {
+      const core = new TwinCore(cfg, { speed: 60 });
+      core.applyEdge(edge(MON_T0_MS, { hotspot_fo_c: 98 }));
+      const r = core.applyEdge(edge(MON_T0_MS + 60 * MS_PER_MIN, { hotspot_fo_c: 104 }));
+      expect(r?.ageingV).toBeCloseTo(2, 9);
+      expect((r?.lolH ?? 0) - l0).toBeCloseTo((SUBSTEPS - 1 + 2) / SUBSTEPS, 9);
+    });
+
+    it('previous FO bad (spike): held substeps age at the model θh', () => {
+      // 98 → 150 in 1 min exceeds the 5 K/min spike limit (§4.6): that frame's FO is bad, so the
+      // 59 held substeps use the model θh (steady at 0.85 pu, 18 °C, ONAF: θm ≈ 80.892 °C,
+      // V ≈ 0.138572) and the final substep FO 98 (V = 1): ΔLoL ≈ (59·0.138572 + 1)/60 = 0.152930 h.
+      const core = new TwinCore(cfg, { speed: 60 });
+      core.applyEdge(edge(MON_T0_MS, { hotspot_fo_c: 98 }));
+      const b = core.applyEdge(edge(MON_T0_MS + MS_PER_MIN, { hotspot_fo_c: 150 }));
+      expect(b?.hotSpotSource).toBe('model');
+      const thetaM = b?.model.hotSpotC ?? NaN;
+      expect(thetaM).toBeCloseTo(80.892, 3);
+      const vM = 2 ** ((thetaM - cfg.ageing.refHotSpotC) / cfg.ageing.doublingK);
+      const r = core.applyEdge(edge(MON_T0_MS + 61 * MS_PER_MIN, { hotspot_fo_c: 98 }));
+      expect(r?.hotSpotSource).toBe('fo');
+      expect((r?.lolH ?? 0) - (b?.lolH ?? 0)).toBeCloseTo(((SUBSTEPS - 1) * vM + 1) / SUBSTEPS, 9);
+      expect((r?.lolH ?? 0) - (b?.lolH ?? 0)).toBeCloseTo(0.15293, 5);
+    });
   });
 
   it('ignores a frame at or before the last applied eventTs (live state only moves forward)', () => {

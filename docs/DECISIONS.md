@@ -405,6 +405,12 @@ All are **user decisions** on the AI's findings unless marked "AI choice, for re
 - **e) Gap substeps.** For a gap > `maxStepSec`, the twin runs ⌈gap / maxStepSec⌉ substeps holding the previous frame's inputs; the new frame's inputs apply on the final substep only. With no gap this is the old behaviour. Ageing integrates over the same substeps. §7.2 reworded.
   - **Correction to the finding (AI):** chaos `late` delays single frames, so a gap is usually 1–2 frames, not 3–5 sim-h as first stated. A multi-hour gap needs many consecutive missing frames. The fix still applies to every gap > `maxStepSec`.
   - **Tests:** 5 sim-h gap within 0.3 K of a gap-free run; ×3600 with chaos late for 30 wall-s → no NaN, no thermal alarm. Mutation: one Euler step over the whole gap.
+  - **Ageing source on held substeps [D] (AI choice, for review; directed on review 28 Nov):** the held last good FO hot spot, i.e. the previous frame's FO value if its quality was good, else the model θh. The new frame's θh source applies on the final substep only. First implementation used the model θh on every held substep (rejected: it ignores a good measurement just because the next one is late).
+  - **P4 ageing test change (accepted on review with conditions).** `twinCore.test.ts` "ageing accumulates…" now feeds 60 contiguous 1-min frames (expected 1 h at V = 1, unchanged). The original input (one frame after a 1-h gap, FO 98 → 98) is its own test with a hand-derived value. 60 substeps of 1 min, V(θ) = 2^((θ − 98)/6):
+    - old input under the first (model-θh) rule: θm = 80.892 °C, V = 0.138572 → ΔLoL = (59·0.138572 + 1)/60 = **0.152930 h** (measured 0.1529296); the whole difference from 1 h is the 59 held substeps' θh source;
+    - under the hold rule: FO 98 → 98 = (59·1 + 1)/60 = **1 h**; FO 98 → 104 = (59·1 + 2)/60 = **61/60 h** (one Euler step would give 2 h); previous FO a spike (98 → 150) → model θh on the held substeps = **0.152930 h**.
+    - `gap.test.ts` (1): its ageing expectation followed the first rule (Σ V(θh_model)); it now follows the hold rule, 299·V(FO before the gap)·Δt + V(new θh)·Δt, same 1e-9 relative tolerance. The thermal criterion (0.3 K) is unchanged.
+    - Mutations, all killed: ageing dt in minutes or seconds instead of hours (the original P4 target, killed by the 60-frame test and the gap tests), dt of the whole gap per substep, held source always model, held source always FO.
 - **f) PD baseline** is learned and set inside the seed at t0−23 d. The HI PD factor is "no data" (restricted) for seeded days −30…−23 (README). Test: the day −12 `PD.LEVEL` warning exists.
 - **g) No `checkStale` during the seed.** It starts on the first live tick.
 - **h) Time anchoring.** t0 = boot wall time floored to the whole minute. Incidents at site-local (IST) clock times on the local calendar day N days before t0's local date. §3.2 now says "identical for the same t0; PRNG streams identical regardless".
@@ -415,7 +421,7 @@ All are **user decisions** on the AI's findings unless marked "AI choice, for re
   - The actor enum gains `seed` [D] (domain `AlarmEvent.actor` and `alarm_events.actor`). README: "seeded history is acknowledged by the seed, labelled as such".
 - **j) SSE ids** stay numeric and monotonic, with the counter starting at the boot wall time in ms (injected in tests; < 2^53). An id from an earlier process is below the new ring's minimum, so the existing "not buffered → resync" rule covers restarts. No bootId string.
   - **Rejected:** `<bootId>-<n>` ids (needs client parsing, breaks "numeric id").
-- **k) Seed row counts:** 2,880 rollups, 4,980 raw edge rows, ≈ 46,740 edge frames through the core, 720 DGA rows, 2,880 HI snapshots. §3.2 updated.
+- **k) Seed row counts:** 2,880 or 2,881 rollups depending on t0 alignment, plus the open bucket [revised 28 Nov, user decision on review], 4,980 raw edge rows, ≈ 46,740 edge frames through the core, 720 DGA rows, 2,880 HI snapshots. §3.2 updated.
 - **l) In-memory seed rollup** with the same pure merge function; the live path keeps the per-frame merge guarded by `changes === 1`. Equivalence test: same rows merged in memory vs through the live DB path → identical `telemetry_15m`. Budget: best of 3 warm ≤ 200 ms, else ≤ 1 s (`seed.relaxedBudgetMs`) with a logged reason. History is never cut; `seed.fallbackAlarmEvalLastDays` is removed from config so the forbidden fallback can't be wired up.
 - **Smaller choices.**
   - The 2 s gap timeout runs from the oldest held frame's arrival (wall).
@@ -428,8 +434,8 @@ All are **user decisions** on the AI's findings unless marked "AI choice, for re
 
 ## 28 Nov 2026: P5 implementation notes (AI choices, for review)
 
-- **Rollup count 2,881, not 2,880.** The seed covers [t0−30 d, t0] inclusive of the frame at t0, which opens one extra 1-frame bucket at t0. Tests expect 2,880 full buckets + 1. Alternative: stop the seed at t0 − 1 min (rejected: the live run then starts with a gap of one frame).
-- **P4 ageing test input changed, expected value unchanged.** `twinCore.test.ts` fed one frame after a 1 h gap; under the gap-substep rule (e) that gap now integrates at the _previous_ inputs, so the test feeds 60 contiguous 1-min frames instead. Same expected LoL.
+- **Rollup count.** Frames are stamped at step end, so the seed covers (t0−30 d, t0] and the frame at t0 sits in the open bucket. [revised 28 Nov on review] The count is 2,880 when t0 is on minute 14/29/44/59 and 2,881 otherwise (the first bucket then partial: 14 frames for a quarter-hour t0). The literal count assertion is replaced by invariants, tested at t0 on a quarter-hour (2,881; first n 14, open n 1) and on minute 14 (2,880; first n 15, open n 841 at 1-s frames): buckets contiguous; Σ n = 46,740 = frames through the core; the t0 frame in the open bucket; the first live frame has ts = t0 + 60 s and seq = 46,741, with one row at t0 (no PK collision).
+- **P4 ageing test input changed, expected value unchanged.** See (e) above for the hand calculation, the split-out gap test and the mutations.
 - **Rollup `quality`** = bitwise OR of the stored rows' quality bits.
 - **HI change-trigger during the seed** is checked on the 15-min grid only (the per-tick band/restricted trigger runs from the first live tick). Seeded HI rows = 2,880 grid points.
 - **Core performance:** PD ratio uses a running sum (compacted every 4,096 samples); stale thresholds are cached per speed; history arrays are trimmed in batches of 512. Behaviour unchanged (domain tests unchanged).

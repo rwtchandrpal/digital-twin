@@ -178,13 +178,13 @@ At boot the **real simulator runs through the real ingest + twin core** in fast-
 
 | Window (relative to t0) | Physics step | Stored as | Rows |
 |---|---|---|---|
-| t0−30 d → t0−24 h | 60 s | **15-min rollups only** (avg/min/max per channel) | 2,784 rollups |
+| t0−30 d → t0−24 h | 60 s | **15-min rollups only** (avg/min/max per channel) | ≈ 2,784 rollups |
 | t0−24 h → t0−1 h | 60 s | raw 1-min rows **+** rollups | 1,380 raw |
 | t0−1 h → t0 | **1 s** | raw 1-s rows **+** rollups | 3,600 raw |
 | DGA, all 30 d | 1 h | raw | 720 |
 | Health snapshots | every 15 sim-min | raw | 2,880 |
 
-[revised 28 Nov, see DECISIONS.md] **Totals:** `telemetry_15m` = **2,880** rows (30 d × 96; the last 24 h has rollups too). Raw edge `telemetry` = **4,980** rows. Edge frames through ingest + core ≈ **46,740** (43,140 at 60 s + 3,600 at 1 s).
+[revised 28 Nov, see DECISIONS.md] **Totals:** `telemetry_15m` = **2,880 or 2,881** rows depending on t0 alignment, plus the open bucket: frames are stamped at step end, so the seed covers (t0−30 d, t0]; when t0 is on minute 14/29/44/59 that is exactly 2,880 full buckets, otherwise the first bucket is partial and the frame at t0 sits in the open bucket that the live run continues (2,881). Tests assert invariants, not the count: buckets contiguous, Σ n = edge frames through the core, the t0 frame in the open bucket; the first live frame is t0 + dt with seq = last seed seq + 1. The last 24 h has rollups too. Raw edge `telemetry` = **4,980** rows. Edge frames through ingest + core ≈ **46,740** (43,140 at 60 s + 3,600 at 1 s).
 
 **Seed rules [revised 28 Nov, see DECISIONS.md]:**
 - **Seed watermark.** `W_edge` = the last edge `seq` of the rollup-only tier, `W_dga` = 0, persisted in `ingest_watermark`. Ingest treats seq ≤ W as a duplicate without touching the DB (§7.2), so replaying the whole seeded stream is a no-op.
@@ -688,7 +688,7 @@ This is a direct answer to JD screening question 3.
 |---|---|---|---|---|
 | Duplicate | seq ≤ seed watermark, seq already in reorder buffer, or DB conflict [revised 28 Nov] | No (no-op) | No | `duplicates` |
 | Small reorder (gap filled within 2 s wall) | seq > lastApplied, buffered until contiguous | Yes | **Yes, in seq order** | `reordered` |
-| Gap timeout (missing seq after 2 s, timed from the oldest held frame's arrival) | — | — | Skip the gap and continue. [revised 28 Nov] Across a gap > `maxStepSec` the model runs ⌈gap / maxStepSec⌉ substeps holding the **previous** frame's inputs, with the new frame's inputs on the final substep only; ageing integrates over the same substeps | `gaps` |
+| Gap timeout (missing seq after 2 s, timed from the oldest held frame's arrival) | — | — | Skip the gap and continue. [revised 28 Nov] Across a gap > `maxStepSec` the model runs ⌈gap / maxStepSec⌉ substeps holding the **previous** frame's inputs, with the new frame's inputs on the final substep only; ageing integrates over the same substeps, the held ones at the held last good FO hot spot (model θh if that frame's FO quality was bad) [D, AI choice, for review] | `gaps` |
 | Late (seq ≤ lastApplied) | Classifier | Yes, `arrival='late'`, model columns NULL, quality bit `UNSCORED` [revised 28 Nov]. Rollup merged (measured columns only; `n_model` unchanged). Late DGA rows: raw ppm only, derived columns and `status` NULL, `gated = 0` | **No.** State already moved on. Never raises alarms | `late` |
 | Buffered flush after outage (`buffered:true`, seq > lastApplied) | Flag | Yes, `arrival='buffered'` | Yes, in order. Alarms raised get `retrospective=1` | `buffered` |
 
