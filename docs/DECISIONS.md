@@ -178,3 +178,161 @@ Dated entries: what was chosen, what was rejected, and why. Section references (
 - **Chatter test uses a slow oscillation too [D].** A ±1 K oscillation with a 1-min period never spends 5 min below 120 °C, so the off-delay alone prevents chatter and a deadband mutation survives. The 20-min-period case and the deadband-0 control are the ones that kill the "deadband 2 → 0" mutation.
 - **Mutation check (P3).** 18 mutations, all killed after one test was strengthened: the deque-expiry mutation (`<=` → `<`) first survived because `max()` re-checks the window; a memory test now pins expiry at exactly 24 h.
 - (§4.7, §4.8)
+
+## 28 Nov 2026: P4 twin core pulled forward from P5 (minimal)
+
+- **Chosen (AI choice, for review):** `apps/server/src/core/twinCore.ts` holds the per-frame orchestration from the P5 checklist, in minimal form.
+  - **Edge frame:** quality (spike, stuck) → `ThermalModel` (twin params, stage from `fan_cmd`) → residual (FO − model; `null` when FO quality is bad) → ageing (FO if good, else the model) → `AlarmEngine` (`THERM.HS`, `THERM.TO`, `LOAD.OVER`, `COOL.RESIDUAL`, `PD.LEVEL`, `SENSOR.*`).
+  - **DGA frame:** 24 h OLS rates → C₂H₂ check → status → episode → pre-onset baseline → gated + incremental Duval → CO₂/CO → `DGA.STATUS`, `DGA.RATE.<gas>`, `DGA.C2H2`.
+  - **Staleness:** `checkStale(now)` evaluates `COMMS.STALE.<device>`.
+  - **Left for P5:** HI snapshots, the forecast, PD-baseline learning and persistence. Ingest transport and the DB stay outside the core.
+- **Rejected:** a throwaway test harness, because P5 would have to re-derive the same wiring. Also rejected: checking the scenario criteria without the twin, because those criteria are twin outcomes.
+- **Why:** four P4 criteria (normal run gives 0 alarms, T1 → T2 → T3, `DGA.C2H2`, `COOL.RESIDUAL` timing) can only be checked through the real domain code.
+- **Details [D] (AI choice, for review):**
+  - **COMMS.STALE:** evaluated **only** by `checkStale` (once per tick), never on frame arrival, so a single evaluator owns the rule. A device that has never been applied counts as stale (§4.6).
+  - **THERM.TO:** uses measured top-oil when its quality is good, otherwise the model top-oil (the same fallback as `THERM.HS`).
+  - **PD.LEVEL:** gets `null` until a PD baseline is set (`setPdBaseline`). P5 learns the baseline at boot; the P4 normal-run test learns it from the run's first day.
+  - **Out-of-order frames:** a frame at or before the last applied `eventTs` of its stream is ignored and counted in `stats.outOfOrder`. Ingest (P5) owns ordering.
+- (P4, P5)
+
+## 28 Nov 2026: P4 contracts in the domain
+
+- **`@twin/domain` `types.ts` [D]:**
+  - Defines `EdgeFrame`, `DgaFrame`, `Frame`, `EdgeChannels`, `DgaPpm` and the asset/device id constants exactly as in §6.1.
+  - §6.1 places these in `@twin/domain/types.ts`, but nothing defined them before P4.
+  - Devices, ingest and web share this one definition.
+- **`OilStageParams.ratingMva?` [D] (AI choice, for review):**
+  - An optional oil-side stage rating, used only by the plant for `COOLING_DEGRADATION` (S_stage,ONAF → 100 − 40·sev).
+  - The winding gradient still computes K against the nameplate ONAF rating, so the 27 Nov "oil side only" decision holds by construction.
+  - The field is optional, so the P1 tests and the twin are unchanged.
+  - **Rejected:** changing `ratingMva.onaf`. It would also scale K, which reproduces the rejected +24 K draft; mutation 13 shows the tests catch it.
+  - **Also rejected:** a second, plant-only copy of the thermal ODE.
+- (§4.1, §5, §6.1)
+
+## 28 Nov 2026: P4 simulator conventions
+
+### New config keys [D] (AI choice, for review)
+
+- **`assumptions.site.utcOffsetMin = 330` (IST).**
+  - The §5 load hours, A3 ambient hours and weekends are site-local; sim time is UTC epoch ms.
+  - Weekend means Saturday and Sunday.
+- **`sim.load.ar1RefStepMin = 1` and `sim.load.ar1Note`.**
+  - The §5 "AR(1) φ = 0.95, σ = 3 %" is read as **multiplicative**: K = K_base·(1 + ε).
+  - σ is the **stationary** σ, and φ applies per sim-minute.
+  - So φ_dt = φ^(dt/60 s), with innovation σ·√(1 − φ_dt²). The noise statistics then don't depend on the step size (tested at dt 1 s and 60 s).
+  - **Rejected:** φ per substep, because the process would then change with speed.
+  - **Rejected:** σ as the innovation σ, because the stationary σ would be ≈ 9.6 %, which is unrealistic.
+- **`sim.ambient = { ar1Phi 0.99, ar1SigmaC 0.5, ar1RefStepMin 1 }`.**
+  - An additive weather perturbation on A3.
+  - It gives the ambient stream (needed for "one stream per subsystem") something to draw.
+  - It is small by design: σ 0.5 °C, correlation ≈ 100 min.
+
+### Physics
+
+- **Step convention [D].**
+  - A step from t to tsMs uses load and ambient evaluated at tsMs, and the fan stage decided from top-oil at t. This is the order `tools/verify_thermal.py` uses.
+  - The frame stamped tsMs reports those inputs, so the twin integrates exactly what the plant used.
+- **Initial state [D].**
+  - The plant starts at steady state at t0, never at ambient (§1 trap).
+  - Fans start ON if the ONAN steady top-oil would reach `onTopOilC`, otherwise OFF.
+  - Mutation 10 (initialise at ambient) is killed.
+- **Gas [D].**
+  - b_g = 0, so C_bg is the healthy equilibrium.
+  - The thermal term comes from `dga.thermalTerm`. Concentrations are clamped ≥ 0.
+  - The analyser uses `sim.noise`: σ = 1.5 %·C, C₂H₂ floor 0.05 ppm, clamped ≥ 0.
+- **PD [D].**
+  - One log-normal draw per substep. That gives a per-minute max at ×60 and above, and a per-second max at ×1.
+  - The pulse rate gets the same `logSigma` scatter.
+  - A noise burst starts with p = 1 − (1 − probPerSimHour)^(dt/1 h).
+- **Sensor layer.**
+  - σ is 0.3 °C for ambient and top-oil, and 0.5 °C for FO. Load, `fan_cmd` and PD pass through unchanged.
+  - `SENSOR_STUCK` freezes the FO output at its last value.
+  - Normals are drawn whether or not the channel is stuck, so the random sequence never shifts.
+- **PRNG.**
+  - Six mulberry32 streams: `load`, `ambient`, `gas` (the DGA analyser), `pd`, `sensor`, `chaos`.
+  - Seeds = murmur3-fmix(master ⊕ FNV-1a(name)).
+  - `NormalSource` uses both Box–Muller outputs in the hot loops, which halved the noise cost.
+
+### Transport
+
+- **Devices.**
+  - `edge-1` emits one frame per substep, with seq starting at 1.
+  - `dga-1` emits on the grid t0 + k·`dgaPeriodMin`, so the first frame is at t0 + 60 min.
+  - `DeviceUplink` holds frames while the link is down. On reconnect it flushes them in seq order with `buffered: true`, ahead of the live frame. Edge and DGA follow the same rule.
+- **Chaos [D] (AI choice, for review).**
+  - A "tick" is one wall tick. Delayed frames are released by `endTick()` **after** that tick's own frames, so at ×60 a 1-tick delay really arrives behind the next frame.
+  - Without that rule, reorder at ×60 would do nothing. Mutation 9 shows the test catches it.
+  - Each frame draws four uniforms, from the chaos stream only. Late (3–5 ticks) takes precedence over reorder (1 tick), and a dup copy shares the original's delay.
+  - The outage is independent of `enabled`. It is a one-shot window [now, now + outageMin) in sim time.
+
+### Scenarios and control
+
+- **Scenarios [D].**
+  - **Severity meaning:**
+    - OVERLOAD: K in pu.
+    - COOLING_DEGRADATION: the severity itself.
+    - THERMAL_FAULT: total ppm/day.
+    - ARCING: C₂H₂ ppm added over 6 h, with H₂ = `h2AddPpm.default` unless given.
+    - PD_ACTIVITY: the median multiplier. The H₂ rate is interpolated linearly over the multiplier range, so ×4 gives 2 ppm/day.
+    - SENSOR_STUCK: no severity.
+  - An out-of-range severity is a `VALIDATION` error.
+  - **Durations:** OVERLOAD defaults to 3 h (range 2–6 h). ARCING ends after its 6 h. The others are open-ended unless `durationMin` is given.
+  - **Conflicts:** two scenarios of the same type that overlap in time (scheduled or active) are a `CONFLICT` (API 409).
+  - **Stacking:** AR(1) noise stays on top of an OVERLOAD override, and `DERATE` caps the load after both.
+- **Seeded incidents.**
+  - They are scheduled through the same engine with `startMs` before boot and `source: 'seed'`.
+  - A 30-day walk in the test gives exactly 180 overload minutes and 360 PD minutes, with events at −486 h, −483 h, −286 h and −280 h.
+- **Control.** `FANS_FORCE_ON`, `DERATE {targetPu ∈ (0, 2.0]}` and `CLEAR`, each emitted as `{id, tsMs, type, params, issuedBy: 'operator'}`.
+
+### Tests
+
+- **Tests [D].**
+  - The 30-day performance test asserts the best of 3 warm runs against `seed.budgetMs`. A single cold run was flaky under parallel test load (264 ms once).
+  - The gas dt-invariance check compares 1 s and 60 s steps to 3 decimals. The real Euler difference is ≈ 1e-4 ppm; a ×60 units bug is caught by orders of magnitude.
+- **Mutation check (P4):** 20 mutations, all killed. These are the mutation numbers referred to above.
+  1. Substep formula.
+  2. A shared PRNG stream.
+  3. Chaos drawing from the load stream.
+  4. Gas λ halved.
+  5. Gas dt in minutes.
+  6. `stage1Days` set to 0.9.
+  7. `COOL.RESIDUAL` on-delay set to 20.
+  8. No dup path.
+  9. Early reorder release.
+  10. Plant initialised at ambient.
+  11. Plant dt in minutes.
+  12. τo not blended.
+  13. Degradation also changing K.
+  14. Fan thresholds swapped.
+  15. No `buffered` flag.
+  16. Unscaled AR innovation.
+  17. `SENSOR_STUCK` ignored.
+  18. DGA first sample at t0.
+  19. Residual sign flipped.
+  20. Baseline not used (cumulative Duval).
+- (§2.3, §3.1, §5, §6.1, §6.2)
+
+## 28 Nov 2026: P4 findings for review (no spec value changed)
+
+1. **The normal 3-day peak of 95.5 ± 2 °C depends on the seed [for review].**
+   - The noise-free plant peak is **95.45 °C**, so the architecture's 95.5 reproduces exactly. That is now its own test, at ±0.2.
+   - Seed 42 with noise gives **97.35 °C**, which passes.
+   - Across seeds 1–100 the peak is min 94.6 / median 98.0 / p95 100.3 / max 100.7, and **63 of 100 seeds fall outside 95.5 ± 2**.
+   - The +2.5 K median offset comes mostly from the 3 % load AR(1). FO noise alone adds about +0.75 K over 4,320 samples.
+   - **Options:** (a) assert 95.5 ± 2 only for the noise-free run and give the noisy run its own band; (b) keep seed 42 as the stated criterion.
+   - I kept the spec as written.
+2. **THERMAL_FAULT crossing days [for review].**
+   - Analytically (λ = 1/60 d⁻¹, 20 ppm/day, stages 1.0 / 0.75 d), the incremental pC₂H₄ reaches 20 % at hour 33.23 and 50 % at hour 90.46.
+   - The first hourly samples after those are hours 34 and 91, which is **1.417 d and 3.792 d**. That is what the twin shows.
+   - The spec's 1.46 and 3.83 are each one sample later. Both still lie inside the ±0.05 d tolerance (≈ 1 sample), so nothing was changed.
+   - **Suggest:** restate them as 1.42 / 3.79.
+3. **ARCING "Duval D2 at the first sample" conflicts with the P2 gate on-delay of 2 samples [for review].**
+   - At the first sample after onset (+1 h, C₂H₂ +5 ppm), `DGA.C2H2` raises critical and the composition already classifies as D2.
+   - The gate is still closed at that point (on-delay 2), so the gated D2 (incremental and cumulative) appears only at the **second** sample (+2 h). The test asserts that.
+   - **Options:** let a C₂H₂ rise (status 3 via `c2h2Check`) bypass the gate on-delay, or reword the criterion.
+4. **Performance [for review].**
+   - 30 sim-days of plant and devices at a 60 s step take **~100 ms cold and ~64 ms warm** in isolation. After other tests in the same file have made the call sites polymorphic, they take ~146 ms.
+   - That is a large share of P5's 200 ms seed budget, before the core and SQLite are added.
+   - P5 may need the documented fallback (alarm evaluation for the last 7 days only) or more optimisation.
+
+- (§3.2, §5, P4 criteria)

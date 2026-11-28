@@ -21,6 +21,12 @@ export type CoolingStage = 'onan' | 'onaf';
 export interface OilStageParams {
   readonly tauOMin: number;
   readonly dThetaOrK: number;
+  /**
+   * Oil-side stage rating S_stage (MVA) when it differs from the nameplate rating. Used only by
+   * the plant's COOLING_DEGRADATION (§5: S_stage,ONAF → 100 − 40·sev). The winding gradient
+   * still uses K against the nameplate ONAF rating.
+   */
+  readonly ratingMva?: number;
 }
 
 export interface ThermalParams {
@@ -76,7 +82,7 @@ export function thermalParams(cfg: TxConfig, side: 'twin' | 'plant'): ThermalPar
 
 /** Steady-state top-oil rise over ambient for the active stage. */
 function topOilRiseSsK(p: ThermalParams, loadMva: number, stage: CoolingStage): number {
-  const ks = loadMva / p.ratingMva[stage];
+  const ks = loadMva / (p.stages[stage].ratingMva ?? p.ratingMva[stage]);
   return p.stages[stage].dThetaOrK * ((1 + p.R * ks * ks) / (1 + p.R)) ** p.x;
 }
 

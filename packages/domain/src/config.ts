@@ -100,6 +100,8 @@ const assumptions = z.strictObject({
     ambientMeanC: tagged,
     ambientDailyAmplitudeK: tagged,
     ambientPeakHour: tagged,
+    /** Site local time offset from UTC (min): load profile hours and weekends are local. */
+    utcOffsetMin: tagged,
   }),
   serviceYears: tagged,
   lifeConsumedAtBootPct: tagged,
@@ -493,6 +495,16 @@ const sim = z.strictObject({
     weekendFactor: tagged,
     ar1Phi: tagged,
     ar1SigmaPct: tagged,
+    /** φ applies per this many sim-minutes; φ_dt = φ^(dt/ref). σ is the stationary σ. */
+    ar1RefStepMin: tagged,
+    ar1Note: z.string().min(1),
+  }),
+  /** Ambient weather perturbation on top of A3: additive AR(1), stationary σ. */
+  ambient: z.strictObject({
+    ar1Phi: tagged,
+    ar1SigmaC: tagged,
+    ar1RefStepMin: tagged,
+    note: z.string().min(1),
   }),
   /**
    * DGA measurement noise, Gaussian. §4.4 "±3 % relative, 0.1 ppm floor for C₂H₂" read as ±2σ:

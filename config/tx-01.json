@@ -18,7 +18,8 @@
       "location": "Pantnagar, late November",
       "ambientMeanC": { "value": 17, "src": "design" },
       "ambientDailyAmplitudeK": { "value": 7, "src": "design" },
-      "ambientPeakHour": { "value": 15, "src": "design" }
+      "ambientPeakHour": { "value": 15, "src": "design" },
+      "utcOffsetMin": { "value": 330, "src": "design" }
     },
     "serviceYears": { "value": 15, "src": "design" },
     "lifeConsumedAtBootPct": { "value": 28, "src": "design" },
@@ -500,7 +501,15 @@
       },
       "weekendFactor": { "value": 0.85, "src": "design" },
       "ar1Phi": { "value": 0.95, "src": "design" },
-      "ar1SigmaPct": { "value": 3, "src": "design" }
+      "ar1SigmaPct": { "value": 3, "src": "design" },
+      "ar1RefStepMin": { "value": 1, "src": "design" },
+      "ar1Note": "multiplicative: K = K_base * (1 + e). sigma is the stationary (marginal) sigma; phi applies per ar1RefStepMin of sim time, so phi_dt = phi^(dt/ref)"
+    },
+    "ambient": {
+      "ar1Phi": { "value": 0.99, "src": "design" },
+      "ar1SigmaC": { "value": 0.5, "src": "design" },
+      "ar1RefStepMin": { "value": 1, "src": "design" },
+      "note": "weather perturbation added to the A3 cosine; additive, stationary sigma"
     },
     "noise": {
       "dgaRelSigma": { "value": 0.015, "src": "design" },

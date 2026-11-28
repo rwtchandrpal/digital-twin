@@ -10,3 +10,4 @@ export * from './quality.js';
 export * from './codes.js';
 export * from './alarms.js';
 export * from './hi.js';
+export * from './types.js';
