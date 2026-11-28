@@ -646,7 +646,7 @@
     "rollupBucketMin": { "value": 15, "src": "design" },
     "healthSnapshotEveryMin": { "value": 15, "src": "design" },
     "budgetMs": { "value": 200, "src": "design" },
-    "fallbackAlarmEvalLastDays": { "value": 7, "src": "design" },
+    "relaxedBudgetMs": { "value": 1500, "src": "design" },
     "incidents": [
       {
         "type": "OVERLOAD",

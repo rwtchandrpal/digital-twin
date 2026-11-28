@@ -600,7 +600,8 @@ const seed = z.strictObject({
   rollupBucketMin: tagged,
   healthSnapshotEveryMin: tagged,
   budgetMs: tagged,
-  fallbackAlarmEvalLastDays: tagged,
+  /** Relaxed seed budget, used only with a logged reason (DECISIONS 28 Nov P5 (l)). */
+  relaxedBudgetMs: tagged,
   incidents: z
     .array(
       z.discriminatedUnion('type', [

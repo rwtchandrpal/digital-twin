@@ -52,8 +52,12 @@ describe('TwinCore edge path', () => {
   it('ageing accumulates from the boot life (28 % of 180,000 h) at V(θh source)', () => {
     const core = new TwinCore(cfg, { speed: 60 });
     const l0 = (cfg.assumptions.lifeConsumedAtBootPct / 100) * cfg.ageing.normalLifeH;
+    // 1-min frames, no gap: across a gap the held substeps would use the model θh (§7.2
+    // [revised 28 Nov]), so the 1 h is fed as 60 contiguous frames. Expected value unchanged.
     core.applyEdge(edge(MON_T0_MS, { hotspot_fo_c: 98 }));
-    const r = core.applyEdge(edge(MON_T0_MS + 60 * MS_PER_MIN, { hotspot_fo_c: 98 }));
+    let r = null;
+    for (let m = 1; m <= 60; m++)
+      r = core.applyEdge(edge(MON_T0_MS + m * MS_PER_MIN, { hotspot_fo_c: 98 }));
     expect(r?.ageingV).toBeCloseTo(1, 9);
     expect((r?.lolH ?? 0) - l0).toBeCloseTo(1, 9); // 1 h at V = 1
   });

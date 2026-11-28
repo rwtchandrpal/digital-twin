@@ -12,6 +12,7 @@
     "apps/web"
   ],
   "scripts": {
+    "dev": "npm run dev -w apps/server",
     "test": "npm run test --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "npm run lint --workspaces",

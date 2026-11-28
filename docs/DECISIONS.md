@@ -387,3 +387,59 @@ All four are **user decisions**, made on the AI's findings above.
   - **Test change:** the units test used 10 samples, now below the minimum, so it uses a full 24 h window. Its expected value is unchanged.
   - Architecture §4.4 (rates, CO rising), the plan's P2 line and the CLAUDE.md trap table now say ≥ 12.
 - (§4.4, P2, P4)
+
+## 28 Nov 2026: P5 spec decisions (user decisions on the twelve P5 findings)
+
+All are **user decisions** on the AI's findings unless marked "AI choice, for review". Architecture §3.1, §3.2, §4.5, §4.6, §6.3, §6.4, §6.5, §7.2 and the plan's P5 criteria are tagged [revised 28 Nov].
+
+- **a) Seed watermark [D].** The rollup-only tier (t0−30 d → t0−24 h) has no raw rows, so a replay would insert them and merge the rollup twice.
+  - **Chosen:** a fixed per-device watermark. `W_edge` = last edge seq of the rollup-only tier, `W_dga` = 0. seq ≤ W → `duplicates++`, no DB touch. Persisted in `ingest_watermark(device_id, seq)`.
+  - **Rejected:** a moving contiguous low-watermark (an unfilled gap stalls it and needs an unbounded seen-set above it).
+  - **Why exact:** the seed runs without chaos, so every seq ≤ W was stored (as rollups). Live raw rows are never pruned, so W never moves.
+  - **Test:** replay the FULL seeded stream, both tiers.
+- **b) `n_model` [D].** Model-derived rollup columns average over `n_model`; max and end values skip NULLs.
+  - **Late edge rows:** new quality bit `UNSCORED` (4) [D]. `quality = 0` was rejected because 0 reads as "good".
+  - **Late DGA rows:** raw ppm only, every derived column NULL, `status` NULL, `gated = 0`.
+- **c) Raw horizon.** The fixed sim time t0−24 h. Any `/telemetry` range starting before it uses buckets ≥ 15 m. `min`/`max` are `null` where the rollup has no column. README limitation: 4 points per hour in old history.
+- **d) Seed events don't enter the SSE ring.**
+- **e) Gap substeps.** For a gap > `maxStepSec`, the twin runs ⌈gap / maxStepSec⌉ substeps holding the previous frame's inputs; the new frame's inputs apply on the final substep only. With no gap this is the old behaviour. Ageing integrates over the same substeps. §7.2 reworded.
+  - **Correction to the finding (AI):** chaos `late` delays single frames, so a gap is usually 1–2 frames, not 3–5 sim-h as first stated. A multi-hour gap needs many consecutive missing frames. The fix still applies to every gap > `maxStepSec`.
+  - **Tests:** 5 sim-h gap within 0.3 K of a gap-free run; ×3600 with chaos late for 30 wall-s → no NaN, no thermal alarm. Mutation: one Euler step over the whole gap.
+- **f) PD baseline** is learned and set inside the seed at t0−23 d. The HI PD factor is "no data" (restricted) for seeded days −30…−23 (README). Test: the day −12 `PD.LEVEL` warning exists.
+- **g) No `checkStale` during the seed.** It starts on the first live tick.
+- **h) Time anchoring.** t0 = boot wall time floored to the whole minute. Incidents at site-local (IST) clock times on the local calendar day N days before t0's local date. §3.2 now says "identical for the same t0; PRNG streams identical regardless".
+- **i) Alarm lists and seeded acks.**
+  - `active` = `state <> 'NORMAL'`. Playback "active at ts" = the last `alarm_events` row ≤ ts for that alarm is not NORMAL.
+  - **Seeded RTN_UNACK alarms are acked by the seed** at seed end: actor `seed`, `acked_by = 'seed'`, `acked_at` = seed end, written as a normal `alarm_events` transition, never `operator`. A seeded alarm still ACTIVE at t0 stays active and is reported.
+  - **Rejected:** leaving them unacked (fails P6's healthy-screen check; the demo would open with an unack count from weeks ago).
+  - The actor enum gains `seed` [D] (domain `AlarmEvent.actor` and `alarm_events.actor`). README: "seeded history is acknowledged by the seed, labelled as such".
+- **j) SSE ids** stay numeric and monotonic, with the counter starting at the boot wall time in ms (injected in tests; < 2^53). An id from an earlier process is below the new ring's minimum, so the existing "not buffered → resync" rule covers restarts. No bootId string.
+  - **Rejected:** `<bootId>-<n>` ids (needs client parsing, breaks "numeric id").
+- **k) Seed row counts:** 2,880 rollups, 4,980 raw edge rows, ≈ 46,740 edge frames through the core, 720 DGA rows, 2,880 HI snapshots. §3.2 updated.
+- **l) In-memory seed rollup** with the same pure merge function; the live path keeps the per-frame merge guarded by `changes === 1`. Equivalence test: same rows merged in memory vs through the live DB path → identical `telemetry_15m`. Budget: best of 3 warm ≤ 200 ms, else ≤ 1 s (`seed.relaxedBudgetMs`) with a logged reason. History is never cut; `seed.fallbackAlarmEvalLastDays` is removed from config so the forbidden fallback can't be wired up.
+- **Smaller choices.**
+  - The 2 s gap timeout runs from the oldest held frame's arrival (wall).
+  - `hiLite` is recomputed every tick. A `health` event is persisted and emitted on each 15-min boundary **or** when band or `restricted` changes, so history and the gauge agree.
+- **AI choices, for review:**
+  - **SSE snapshot:** carries the latest ring id but is not stored in the ring. A replay (`Last-Event-ID` / `?since=`) sends only the missed events, without a new snapshot. `resync` is sent alone.
+  - **Playback before the raw horizon:** "nearest telemetry ≤ ts" becomes the last complete 15-min rollup bucket ending ≤ ts (the bucket _containing_ ts would include data after ts), flagged `resolution: '15m'`. Without this, playback of day −21 would find no telemetry at all.
+  - **Writes are queued per tick.** Ingest classifies and applies in-order frames immediately, and queues the DB writes. The tick commits the queue in one transaction, where `info.changes` decides late vs duplicate for seq ≤ lastApplied. On a DB error the transaction rolls back, `persistOk = false`, and the queue is retried next tick (§8).
+- (§3.1, §3.2, §4.5, §4.6, §6.3–6.5, §7.2, P5)
+
+## 28 Nov 2026: P5 implementation notes (AI choices, for review)
+
+- **Rollup count 2,881, not 2,880.** The seed covers [t0−30 d, t0] inclusive of the frame at t0, which opens one extra 1-frame bucket at t0. Tests expect 2,880 full buckets + 1. Alternative: stop the seed at t0 − 1 min (rejected: the live run then starts with a gap of one frame).
+- **P4 ageing test input changed, expected value unchanged.** `twinCore.test.ts` fed one frame after a 1 h gap; under the gap-substep rule (e) that gap now integrates at the _previous_ inputs, so the test feeds 60 contiguous 1-min frames instead. Same expected LoL.
+- **Rollup `quality`** = bitwise OR of the stored rows' quality bits.
+- **HI change-trigger during the seed** is checked on the 15-min grid only (the per-tick band/restricted trigger runs from the first live tick). Seeded HI rows = 2,880 grid points.
+- **Core performance:** PD ratio uses a running sum (compacted every 4,096 samples); stale thresholds are cached per speed; history arrays are trimmed in batches of 512. Behaviour unchanged (domain tests unchanged).
+- **`apps/server/vitest.config.ts`: `fileParallelism: false`.** The P4 30-day perf test and the seed budget test were timing-sensitive under parallel files.
+- **Dev runner without new deps:** `node --experimental-transform-types` plus a 10-line resolve hook (`scripts/ts-resolve.mjs`, `.js` → `.ts`). Rejected: adding `tsx` (not in the fixed stack).
+- (§3.2, §6.3, §6.4, P5)
+
+## 28 Nov 2026: seed budget relaxed to 1.5 s (user decision)
+
+- **Measured:** best of 3 warm 1,077–1,093 ms in repeated runs (some runs < 1,000 ms), cold 1,280–1,900 ms. Breakdown: simulator ~78 ms, zod ~140 ms, twin core ~400 ms (alarm evaluation ~150–190 ms), HI snapshots ~70–120 ms, rollup-tier commit ~90 ms.
+- **Chosen:** `seed.relaxedBudgetMs` 1,000 → **1,500**, still with the logged reason. History is never cut.
+- **Rejected:** optimising the alarm hot path or skipping zod during the seed (≈ ½ day, schedule risk); cutting alarm history (forbidden, breaks day −21 playback).
+- (§3.2, P5)

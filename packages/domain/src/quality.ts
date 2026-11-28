@@ -16,7 +16,8 @@ const MS_PER_SEC = 1000;
 const MS_PER_MIN = 60_000;
 
 /** Quality bitmask for `telemetry.quality`. */
-export const QUALITY = Object.freeze({ SPIKE: 1, STUCK: 2 });
+/** UNSCORED: a late row that never passed the stateful detectors (§4.6 [revised 28 Nov]). */
+export const QUALITY = Object.freeze({ SPIKE: 1, STUCK: 2, UNSCORED: 4 });
 
 export class SpikeDetector {
   private readonly maxDeltaKPerMin: number;

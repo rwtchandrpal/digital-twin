@@ -184,15 +184,19 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] Express serves `apps/web/dist` with SPA fallback
 
 **Verification criteria**
-- [ ] **Idempotency:** replay the entire seeded frame stream a second time → telemetry/DGA row counts unchanged, `telemetry_15m` values unchanged (checksum), `duplicates` = number of frames
+- [ ] **Idempotency:** replay the entire seeded frame stream (both tiers, via the seed watermark [revised 28 Nov]) a second time → telemetry/DGA row counts unchanged, `telemetry_15m` values unchanged (checksum), `duplicates` = number of frames
+- [ ] **Seed rollup equivalence [revised 28 Nov]:** the same rows merged in memory vs per frame through the live DB path → identical `telemetry_15m` rows
+- [ ] **Gap substeps [revised 28 Nov]:** a 5 sim-h gap at constant inputs → θh finite and within 0.3 K of a gap-free run; ×3600 with chaos late on for 30 wall-s → no NaN, no thermal alarm in the normal state
 - [ ] **Reorder:** feed seq 1, 3, 2 within 2 s → the model applies 1, 2, 3 (spy on the apply order). `reordered = 1`
-- [ ] **Late:** feed seq 10…20, then 15 again with different values → stored row unchanged (PK wins). Feed an unseen-but-old seq (gap filled after timeout) → row `arrival='late'`, `hotspot_model_c IS NULL`, no alarm transitions
+- [ ] **Late:** feed seq 10…20, then 15 again with different values → stored row unchanged (PK wins). Feed an unseen-but-old seq (gap filled after timeout) → row `arrival='late'`, `hotspot_model_c IS NULL`, quality bit `UNSCORED` set [revised 28 Nov], no alarm transitions
 - [ ] **Outage (at ×60; at ×3600 a 20-min outage never goes stale):** 20 sim-min outage → `COMMS.STALE` raised + HI restricted. Flush → rows `arrival='buffered'`, alarms raised during the flush have `retrospective=1`, stale clears
-- [ ] **Validation:** `load_pu = 5` → rejected, counter++, nothing stored
-- [ ] **Seed:** `seed_ms ≤ 200` on your laptop (log it). If over, relax to ≤ 1 s with a logged reason; never cut alarm history [revised 28 Nov]. Row counts ≈ §3.2 table. Seeded day −21 contains `THERM.HS` alarm transitions
+- [ ] **Validation:** `load_pu = 5` → rejected, counter++, nothing stored. Future `eventTs` (> simNow + 5 s) → rejected
+- [ ] **Chaos dup (deferred P4 criterion):** `dupRate = 1.0` → every frame arrives twice, `duplicates` = frames duplicated
+- [ ] **Seed:** `seed_ms ≤ 200` on your laptop (log it), best of 3 warm. If over, relax to ≤ 1.5 s with a logged reason [revised 28 Nov: was 1 s]; never cut alarm history [revised 28 Nov]. Row counts [revised 28 Nov]: 2,880 rollups, 4,980 raw edge rows, ≈ 46,740 edge frames through the core, 720 DGA rows, 2,880 HI snapshots. Seeded day −21 contains `THERM.HS` alarm transitions; day −12 contains a `PD.LEVEL` warning; no `COMMS.STALE` in seeded history; no RTN_UNACK left at t0 (seed-acked, actor `seed`); incidents at local 18:00 / 02:00 for any t0
+- [ ] **SSE restart [revised 28 Nov]:** a `Last-Event-ID` from an earlier process → `resync`
 - [ ] **API integration:** POST `ARCING` scenario at ×3600 → within 5 wall-s, `GET /alarms?state=active` contains `DGA.C2H2` with an explanation citing IEEE C57.104
 - [ ] **SSE manual check:** `curl -N localhost:3000/api/v1/stream` shows `snapshot` then 1 Hz `tick`. Kill and reconnect with `-H "Last-Event-ID: <n>"` → missed events replayed
-- [ ] `/telemetry` over 30 d returns ≤ 1,500 points with avg/min/max. Over 1 h returns 1-s or 5-s buckets
+- [ ] `/telemetry` over 30 d returns ≤ 1,500 points with avg/min/max. Over 1 h returns 1-s or 5-s buckets. Over 2 d → buckets ≥ 15 m, no empty first day [revised 28 Nov]
 
 **Doc checkpoint:** README "How to run" (dev + Docker) and API table. AI_NOTE entries for ingest/SSE.
 

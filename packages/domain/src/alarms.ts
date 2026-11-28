@@ -127,11 +127,14 @@ export interface AlarmEvent {
   readonly toState: AlarmState;
   readonly severity: Severity;
   readonly value: number | null;
-  readonly actor: 'engine' | 'operator';
+  /** 'seed': the boot seed's end-of-seed acknowledgement (DECISIONS 28 Nov P5 (i)). */
+  readonly actor: AlarmActor;
   readonly actorId: string | null;
   readonly retrospective: boolean;
   readonly instance: AlarmInstance;
 }
+
+export type AlarmActor = 'engine' | 'operator' | 'seed';
 
 export type AckResult =
   | { readonly ok: true; readonly event: AlarmEvent }
@@ -383,7 +386,12 @@ export class AlarmEngine {
     return [ev];
   }
 
-  ack(alarmId: number, by: string, tsMs: number): AckResult {
+  ack(
+    alarmId: number,
+    by: string,
+    tsMs: number,
+    actor: 'operator' | 'seed' = 'operator',
+  ): AckResult {
     const rs = this.byId.get(alarmId);
     const inst = rs?.inst;
     if (rs === undefined || !inst || inst.id !== alarmId) {
@@ -398,11 +406,11 @@ export class AlarmEngine {
       inst.state = 'ACTIVE_ACK';
       return {
         ok: true,
-        event: this.event(rs, inst, 'ACK', from, tsMs, inst.lastValue, false, by),
+        event: this.event(rs, inst, 'ACK', from, tsMs, inst.lastValue, false, by, actor),
       };
     }
     inst.state = 'NORMAL';
-    const event = this.event(rs, inst, 'ACK_RTN', from, tsMs, inst.lastValue, false, by);
+    const event = this.event(rs, inst, 'ACK_RTN', from, tsMs, inst.lastValue, false, by, actor);
     this.close(rs);
     return { ok: true, event };
   }
@@ -485,6 +493,7 @@ export class AlarmEngine {
     value: number | null,
     retrospective: boolean,
     operator?: string,
+    actor: 'operator' | 'seed' = 'operator',
   ): AlarmEvent {
     return Object.freeze({
       alarmId: inst.id,
@@ -495,7 +504,7 @@ export class AlarmEngine {
       toState: inst.state,
       severity: inst.severity,
       value,
-      actor: operator === undefined ? 'engine' : 'operator',
+      actor: operator === undefined ? 'engine' : actor,
       actorId: operator ?? null,
       retrospective,
       instance: snapshot(inst),

@@ -165,7 +165,7 @@ README.md  RESEARCH_NOTE.md  AI_NOTE.md  Dockerfile  render.yaml
 
 | Concept | Definition |
 |---|---|
-| **Sim time** | Epoch milliseconds owned by `SimClock`. Starts at the wall time of boot (`t0`). Every timestamp in data, API and UI is sim time, labelled **SIM** in the UI |
+| **Sim time** | Epoch milliseconds owned by `SimClock`. Starts at the wall time of boot, **floored to the whole minute** (`t0`) [revised 28 Nov, see DECISIONS.md]. Every timestamp in data, API and UI is sim time, labelled **SIM** in the UI |
 | **Wall tick** | Fixed 1 Hz loop |
 | **Speeds** | ×1 (real time), ×60 (**default**: 1 sim-min per wall-s), ×600, ×3600. Pause |
 | **Physics step** | `dt ≤ 60 s` sim. Stability requires `dt ≤ τw/2 = 3.5 min` (ONAF τw = 7 min) [C], so 60 s has a 3.5× margin |
@@ -178,24 +178,35 @@ At boot the **real simulator runs through the real ingest + twin core** in fast-
 
 | Window (relative to t0) | Physics step | Stored as | Rows |
 |---|---|---|---|
-| t0−30 d → t0−24 h | 60 s | **15-min rollups only** (avg/min/max per channel) | ~2,784 |
+| t0−30 d → t0−24 h | 60 s | **15-min rollups only** (avg/min/max per channel) | 2,784 rollups |
 | t0−24 h → t0−1 h | 60 s | raw 1-min rows **+** rollups | 1,380 raw |
 | t0−1 h → t0 | **1 s** | raw 1-s rows **+** rollups | 3,600 raw |
 | DGA, all 30 d | 1 h | raw | 720 |
 | Health snapshots | every 15 sim-min | raw | 2,880 |
+
+[revised 28 Nov, see DECISIONS.md] **Totals:** `telemetry_15m` = **2,880** rows (30 d × 96; the last 24 h has rollups too). Raw edge `telemetry` = **4,980** rows. Edge frames through ingest + core ≈ **46,740** (43,140 at 60 s + 3,600 at 1 s).
+
+**Seed rules [revised 28 Nov, see DECISIONS.md]:**
+- **Seed watermark.** `W_edge` = the last edge `seq` of the rollup-only tier, `W_dga` = 0, persisted in `ingest_watermark`. Ingest treats seq ≤ W as a duplicate without touching the DB (§7.2), so replaying the whole seeded stream is a no-op.
+- **Seed rollups** are built in memory with the same pure merge function as the live path, then written once per bucket.
+- **No `checkStale` during the seed.** The seed has no outages; "never applied" would otherwise raise COMMS.STALE at day −30. Stale checking starts on the first live tick.
+- **PD baseline** is learned and set inside the seed at t0−23 d (§4.5).
+- **Seed events never enter the SSE ring.** Seed history is read via REST.
+- **Seed acknowledgement.** At the end of the seed, every open seeded alarm in RTN_UNACK is acknowledged with actor `seed` (`acked_by = 'seed'`, `acked_at` = seed end), written as a normal `alarm_events` transition, never as `operator`. An alarm still ACTIVE at t0 is left active.
 
 **What I changed from your proposal and why:**
 - **15-min buckets store min/max, not just a sample.** A 15-min average would erase a 6-minute hot-spot spike. Max is what matters for ageing and alarms.
 - **The 1-s last hour is computed physics, not interpolation.** It is re-simulated at a 1-s step, which is valid because dt ≪ τw/2. It is not upsampled from minute data.
 - **Older history stays at 1-min physics resolution in the computation.** Thermal time constants are minutes to hours, so finer steps add nothing there.
 
-**Budget:** compute + insert ≤ **200 ms**, logged at boot as `seed_ms`. Basis: 46,800 thermal steps took 36 ms in pure Python [✓ calc]. JS is faster, and ~7,900 telemetry + ~3,600 other rows go in one prepared-statement transaction. **If over budget [revised 28 Nov, see DECISIONS.md]:** relax the budget to ≤ 1 s with a logged reason. Do **not** cut history: evaluating alarms only for the last 7 days would drop the day −21 overload alarms that the P5 seed check and the P7 playback demo need.
+**Budget:** compute + insert ≤ **200 ms**, logged at boot as `seed_ms`. Basis: 46,800 thermal steps took 36 ms in pure Python [✓ calc]. JS is faster, and ~7,900 telemetry + ~3,600 other rows go in one prepared-statement transaction. **If over budget [revised 28 Nov, see DECISIONS.md]:** relax the budget to ≤ 1 s with a logged reason; measured 1.0–1.1 s, so ≤ **1.5 s** [revised 28 Nov, user decision]. Do **not** cut history: evaluating alarms only for the last 7 days would drop the day −21 overload alarms that the P5 seed check and the P7 playback demo need.
 
 **Seeded incidents** (so history and playback have something to show):
-1. **Day −21, 18:00–21:00:** overload 1.40 pu. Raises hot-spot info/warning/alarm, then clears.
-2. **Day −12, 02:00–08:00 SIM (6 h) [revised 28 Nov, see DECISIONS.md]:** PD activity burst ×4 baseline. Raises a PD warning and a small H₂ rise that stays in band L1.
+Incident times are **site-local (IST) clock times** on the local calendar day N days before t0's local date [revised 28 Nov, see DECISIONS.md].
+1. **Day −21, local 18:00–21:00:** overload 1.40 pu. Raises hot-spot info/warning/alarm, then clears.
+2. **Day −12, local 02:00–08:00 (6 h) [revised 28 Nov, see DECISIONS.md]:** PD activity burst ×4 baseline. Raises a PD warning and a small H₂ rise that stays in band L1.
 
-**Persistence caveat:** Render's free disk is ephemeral. On restart the seed regenerates identically, because the PRNG is seeded, but operator acks and injected scenarios are lost. Stated in the README.
+**Persistence caveat [revised 28 Nov, see DECISIONS.md]:** Render's free disk is ephemeral. On restart the seed regenerates **identically for the same t0**; the PRNG streams are identical regardless of t0, but the diurnal load and ambient phase follow t0's time of day. Operator acks and injected scenarios are lost. Stated in the README.
 
 ---
 
@@ -330,7 +341,7 @@ The rule classifier and the polygons agreed on **200,000 / 200,000** random poin
 ### 4.5 Partial discharge
 
 - **Simulation [D]:** per-minute max apparent charge, log-normal with median 20 pC and σ = 0.4. Pulse rate ~5 pps. Occasional noise bursts.
-- **Baseline:** median of the 1-h means over seeded days −30…−23, learned at boot. The baseline is **learned, not configured**: online PD can't be calibrated to absolute pC in the field, so alarming is trend-based.
+- **Baseline:** median of the 1-h means over seeded days −30…−23, learned **inside the seed at t0−23 d** and set from then on, so the day −12 incident is evaluated [revised 28 Nov, see DECISIONS.md]. Before that the HI PD factor is "no data" (HI restricted). The baseline is **learned, not configured**: online PD can't be calibrated to absolute pC in the field, so alarming is trend-based.
 - **Ratio:** `ρ = mean_1h(pd_max) / baseline`.
 - **Rules [D]:** warning ρ ≥ 2 for 30 min. Alarm ρ ≥ 5 for 30 min (≈ 100 pC, consistent with RM's "PD > 100 pC" example).
 - **Correlation:** a finding `PD_CONFIRMED_BY_H2` is raised when PD ≥ warning **and** the H₂ slope exceeds its rate limit.
@@ -343,6 +354,7 @@ The rule classifier and the polygons agreed on **200,000 / 200,000** random poin
 | Spike | \|θ − θref\| > 5 K × max(1, dtMin), θref = last non-spike sample; re-baseline after 5 consecutive spikes [revised 28 Nov, see DECISIONS.md] | Quality bit `SPIKE`. Value not used for alarms |
 | Stuck | Zero variance over ≥ 30 consecutive samples **and** load changed > 0.1 pu over that run | `STUCK` → sensor-fault alarm (slate) |
 | Stale | No applied frame for > max(3 × period_sim, (2 s + 2 s) × speed) | Comms alarm (slate). HI → **restricted** |
+| Unscored [revised 28 Nov, see DECISIONS.md] | Late row (§7.2): never passed through the stateful spike/stuck detectors | Quality bit `UNSCORED` (4). Not "good" |
 
 Edge thresholds: 4 s at ×1, 240 s at ×60, 4 h at ×3600, so a 20-min outage goes stale only at ×60 or below (outage demos and tests run at ×60). The stale threshold is floored by **wall-clock transport latency scaled by speed**. Otherwise at ×3600 the 2 s reorder window (= 2 sim-hours) would make every device look stale. Time acceleration interacts with network tolerances, and this is a good interview point.
 
@@ -542,7 +554,7 @@ CREATE TABLE telemetry (
   pd_max_pc REAL, pd_rate_pps REAL,
   hotspot_model_c REAL, top_oil_model_c REAL, residual_k REAL,   -- NULL for late frames
   ageing_v REAL, lol_h REAL,
-  quality INTEGER NOT NULL DEFAULT 0,       -- bitmask: SPIKE|STUCK|...
+  quality INTEGER NOT NULL DEFAULT 0,       -- bitmask: SPIKE 1|STUCK 2|UNSCORED 4 (late rows) [revised 28 Nov]
   arrival TEXT NOT NULL DEFAULT 'in_order', -- in_order | buffered | late
   ingested_wall INTEGER NOT NULL,
   PRIMARY KEY (asset_id, ts)
@@ -551,6 +563,7 @@ CREATE UNIQUE INDEX ux_telemetry_seq ON telemetry(device_id, seq);   -- idempote
 
 CREATE TABLE telemetry_15m (                -- rollup; merged incrementally
   asset_id TEXT NOT NULL, bucket_ts INTEGER NOT NULL, n INTEGER NOT NULL,
+  n_model INTEGER NOT NULL,                 -- rows with model columns (late rows excluded) [revised 28 Nov]
   load_avg REAL, load_max REAL, ambient_avg REAL,
   top_oil_avg REAL, top_oil_max REAL,
   hs_fo_avg REAL, hs_fo_min REAL, hs_fo_max REAL,
@@ -589,7 +602,11 @@ CREATE INDEX ix_alarm_time ON alarms(asset_id, raised_at);
 CREATE TABLE alarm_events (                 -- audit trail of every transition
   id INTEGER PRIMARY KEY, alarm_id INTEGER NOT NULL REFERENCES alarms(id),
   ts INTEGER NOT NULL, from_state TEXT, to_state TEXT NOT NULL,
-  severity TEXT NOT NULL, value REAL, actor TEXT NOT NULL   -- 'engine' | 'operator'
+  severity TEXT NOT NULL, value REAL, actor TEXT NOT NULL   -- 'engine' | 'operator' | 'seed' [revised 28 Nov]
+);
+
+CREATE TABLE ingest_watermark (             -- seed watermark: every seq ≤ seq is stored [revised 28 Nov]
+  device_id TEXT PRIMARY KEY, seq INTEGER NOT NULL
 );
 
 CREATE TABLE scenario_events (
@@ -604,8 +621,9 @@ CREATE TABLE control_actions (
 ```
 
 **Write path per frame** (inside the tick transaction):
+0. [revised 28 Nov] If `seq ≤ ingest_watermark(device)`, it is a duplicate: no DB write.
 1. `INSERT … ON CONFLICT DO NOTHING`.
-2. If `changes() = 1`, merge into the `telemetry_15m` bucket: `avg' = (avg·n + x)/(n+1)`, `min`/`max`, `n+1`.
+2. If `changes() = 1`, merge into the `telemetry_15m` bucket: `avg' = (avg·n + x)/(n+1)`, `min`/`max`, `n+1`. [revised 28 Nov] Measured columns use `n`. Model-derived columns (`hs_model_*`, `residual_max`, `ageing_v_avg`, `lol_h_end`) use `n_model` and skip NULLs, so late rows never bias them. One pure merge function serves the live path and the seed's in-memory rollup.
 
 Because the rollup only advances when the raw insert actually happened, **replaying the same frame is a no-op end to end**.
 
@@ -616,13 +634,13 @@ Because the rollup only advances when the raw insert actually happened, **replay
 | `GET /healthz` | Liveness for Render | `{ ok, simTs, speed, seedMs, uptimeS }` |
 | `GET /asset` | Nameplate, config, rule catalogue, standard refs | Drives labels and threshold lines |
 | `GET /state` | Current snapshot (same shape as the SSE `snapshot` event) | Used on load and resync |
-| `GET /telemetry?from&to&channels=a,b&maxPoints=1500` | History | Server picks bucket ∈ {1 s, 5 s, 1 m, 5 m, 15 m, 1 h, 4 h} ≥ range/maxPoints. Buckets ≥ 15 m read `telemetry_15m`. Returns `{bucketMs, points:[{t, ch:{avg,min,max}}]}` |
+| `GET /telemetry?from&to&channels=a,b&maxPoints=1500` | History | Server picks bucket ∈ {1 s, 5 s, 1 m, 5 m, 15 m, 1 h, 4 h} ≥ range/maxPoints. Buckets ≥ 15 m read `telemetry_15m`. [revised 28 Nov] Any range with `from` before the raw horizon (the fixed sim time t0−24 h) uses buckets ≥ 15 m. `min`/`max` are `null` where the rollup has no such column. Returns `{bucketMs, points:[{t, ch:{avg,min,max}}]}` |
 | `GET /dga?from&to` | DGA samples incl. Duval cumulative/incremental points | |
 | `GET /health-index?from&to` | HI snapshots | |
-| `GET /alarms?state=active\|all&from&to` | Alarm instances + explanation | Sorted: unack → severity → time |
+| `GET /alarms?state=active\|all&from&to` | Alarm instances + explanation | Sorted: unack → severity → time. [revised 28 Nov] `active` = `state <> 'NORMAL'` (open instances, incl. RTN_UNACK) |
 | `POST /alarms/:id/ack` | `{ by?: string }` → 200 / 409 if already acked or not ackable (closed) / 404 | A 409 changes nothing, so retrying an ack is safe [revised 28 Nov, see DECISIONS.md] |
 | `GET /events?from&to` | Timeline markers: alarm transitions + scenarios + actions | For the playback scrubber |
-| `GET /playback/state?at=ts` | Reconstructed snapshot at `ts` | Nearest telemetry ≤ ts, latest HI ≤ ts, latest DGA ≤ ts, alarms active at ts (from `alarm_events`) |
+| `GET /playback/state?at=ts` | Reconstructed snapshot at `ts` | Nearest telemetry ≤ ts, latest HI ≤ ts, latest DGA ≤ ts, alarms active at ts (from `alarm_events`). [revised 28 Nov] An alarm is active at ts when its last `alarm_events` row ≤ ts is not NORMAL. Before the raw horizon, "telemetry" is the last complete 15-min rollup bucket ending ≤ ts (so nothing after ts leaks in), flagged `resolution: '15m'` (AI choice, for review) |
 | `POST /sim/clock` | `{ speed?: 1\|60\|600\|3600, paused?: boolean }` | |
 | `POST /sim/scenarios` | `{ type, severity, durationMin? }` → `{ id }` | 409 if the same type is already active |
 | `DELETE /sim/scenarios/:id` | Clear a fault | |
@@ -635,6 +653,7 @@ Because the rollup only advances when the raw insert actually happened, **replay
 ### 6.5 SSE stream: `GET /api/v1/stream`
 
 - `Content-Type: text/event-stream`. Each event has a monotonically increasing `id`. Heartbeat comment `: hb` every 15 s.
+- [revised 28 Nov, see DECISIONS.md] Ids are numeric and the counter starts at the **boot wall time in ms**, so an id from an earlier process is always below the new ring's minimum and gets `resync`. Seed events never enter the ring. The `snapshot` carries the latest ring id but is not itself stored in the ring; a replay (`Last-Event-ID` / `?since=`) sends only the missed events (AI choice, for review).
 - **Replay:** the server keeps a ring buffer of the last **600 events**. On reconnect with `Last-Event-ID`:
   - If the id is still buffered, the server replays everything after it.
   - Otherwise it sends `resync`, and the client refetches `GET /state` plus visible history.
@@ -645,7 +664,7 @@ Because the rollup only advances when the raw insert actually happened, **replay
 | `snapshot` | On connect | `{ simTs, speed, paused, latest, model, ageing, hi, activeAlarms[], lastDga, scenarios[], stats }` |
 | `tick` | 1 Hz | `{ simTs, speed, latest:{…ch}, span:{hs_fo:{min,max}, load:{min,max}}, model:{hotspot_c, top_oil_c, residual_k}, ageing:{v, lol_h, lolPct, dp, eq24h_h}, forecast?:{to110Min?, to120Min?}, hiLite:{hi, band, restricted} }` |
 | `alarm` | Any state change | Full alarm instance incl. explanation |
-| `health` | Every 15 sim-min or band change | Full HI snapshot |
+| `health` | Every 15 sim-min, or when band or `restricted` changes [revised 28 Nov] (persisted as a snapshot too, so history and the gauge agree) | Full HI snapshot |
 | `dga` | New DGA sample applied | Sample + status + Duval |
 | `scenario` / `action` | Start/stop, or control action | |
 | `clock` | Speed or pause change | |
@@ -667,10 +686,10 @@ This is a direct answer to JD screening question 3.
 
 | Arrival | Detected by | Stored? | Applied to live model / alarms? | Counter |
 |---|---|---|---|---|
-| Duplicate | seq already in reorder buffer, or DB conflict | No (no-op) | No | `duplicates` |
+| Duplicate | seq ≤ seed watermark, seq already in reorder buffer, or DB conflict [revised 28 Nov] | No (no-op) | No | `duplicates` |
 | Small reorder (gap filled within 2 s wall) | seq > lastApplied, buffered until contiguous | Yes | **Yes, in seq order** | `reordered` |
-| Gap timeout (missing seq after 2 s) | — | — | Skip the gap and continue. Model holds the last inputs over the gap | `gaps` |
-| Late (seq ≤ lastApplied) | Classifier | Yes, `arrival='late'`, model columns NULL. Rollup merged | **No.** State already moved on. Never raises alarms | `late` |
+| Gap timeout (missing seq after 2 s, timed from the oldest held frame's arrival) | — | — | Skip the gap and continue. [revised 28 Nov] Across a gap > `maxStepSec` the model runs ⌈gap / maxStepSec⌉ substeps holding the **previous** frame's inputs, with the new frame's inputs on the final substep only; ageing integrates over the same substeps | `gaps` |
+| Late (seq ≤ lastApplied) | Classifier | Yes, `arrival='late'`, model columns NULL, quality bit `UNSCORED` [revised 28 Nov]. Rollup merged (measured columns only; `n_model` unchanged). Late DGA rows: raw ppm only, derived columns and `status` NULL, `gated = 0` | **No.** State already moved on. Never raises alarms | `late` |
 | Buffered flush after outage (`buffered:true`, seq > lastApplied) | Flag | Yes, `arrival='buffered'` | Yes, in order. Alarms raised get `retrospective=1` | `buffered` |
 
 **Reorder buffer — contiguous release:**

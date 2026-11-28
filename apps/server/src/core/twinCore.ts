@@ -19,6 +19,15 @@
 import {
   AlarmEngine,
   QUALITY,
+  RollingMax,
+  TimeAboveCounter,
+  olsSlopePerDay,
+  computeHealthIndex,
+  forecastTimeToLimits,
+  lolPct,
+  pdConfirmedByH2,
+  type HealthIndex,
+  type LimitForecast,
   RATE_GASES,
   SpikeDetector,
   StuckDetector,
@@ -36,7 +45,6 @@ import {
   evaluateDuval,
   gasRates,
   isStale,
-  pdRatio,
   rateExceedances,
   staleThresholdMs,
   thermalParams,
@@ -66,6 +74,8 @@ const MS_PER_MIN = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 const PCT = 100;
+const PD_COMPACT_AFTER = 4096;
+const HISTORY_TRIM_BATCH = 512;
 
 /** Quality channel names (config.quality.temperatureChannels) → edge frame field. */
 const CHANNEL_FIELD: Readonly<Record<string, keyof EdgeFrame['ch']>> = {
@@ -130,12 +140,24 @@ export class TwinCore {
   readonly #spike = new Map<string, SpikeDetector>();
   readonly #stuck = new Map<string, StuckDetector>();
   readonly #pd: PdSample[] = [];
+  #pdHead = 0;
+  #pdSum = 0;
+  readonly #staleMs = new Map<DeviceId, number>();
   readonly #dgaHistory: DgaSample[] = [];
   readonly #historyLimit: number;
+  readonly #maxStepSec: number;
+  readonly #hsMax24h: RollingMax;
+  readonly #loadAbove7d: TimeAboveCounter;
+  #lastRho: number | null = null;
+  #lastDga: DgaApplied | null = null;
+  #lastDgaPpm: GasPpm | null = null;
+  #lastC2h2SlopePerDay: number | null = null;
+  #lastEdgeOut: EdgeApplied | null = null;
   #speed: number;
   #pdBaselinePc: number | null;
   #lolH: number;
   #lastEdge: EdgeFrame | null = null;
+  #lastEdgePrev: EdgeFrame | null = null;
   #lastEdgeTs: number | null = null;
   #lastDgaTs: number | null = null;
   #prevC2h2: number | null = null;
@@ -150,6 +172,9 @@ export class TwinCore {
     this.#lolH =
       opts.lolHAtBoot ?? (cfg.assumptions.lifeConsumedAtBootPct / PCT) * cfg.ageing.normalLifeH;
     this.#historyLimit = opts.historyLimit ?? cfg.buffers.liveChartPoints;
+    this.#maxStepSec = cfg.sim.clock.maxStepSec;
+    this.#hsMax24h = RollingMax.fromConfig(cfg);
+    this.#loadAbove7d = TimeAboveCounter.fromConfig(cfg);
     this.#model = new ThermalModel(thermalParams(cfg, 'twin'));
     for (const ch of cfg.quality.temperatureChannels) {
       this.#spike.set(ch, new SpikeDetector(cfg));
@@ -167,19 +192,53 @@ export class TwinCore {
 
   setSpeed(speed: number): void {
     this.#speed = speed;
+    this.#staleMs.clear();
   }
 
   setPdBaseline(pc: number | null): void {
     this.#pdBaselinePc = pc;
   }
 
+  get pdBaselinePc(): number | null {
+    return this.#pdBaselinePc;
+  }
+
+  get speed(): number {
+    return this.#speed;
+  }
+
+  get lolH(): number {
+    return this.#lolH;
+  }
+
+  /** Last applied edge result / DGA result (P5 snapshot, HI). */
+  get lastEdgeApplied(): EdgeApplied | null {
+    return this.#lastEdgeOut;
+  }
+
+  get lastDgaApplied(): DgaApplied | null {
+    return this.#lastDga;
+  }
+
+  get lastDgaFrame(): GasPpm | null {
+    return this.#lastDgaPpm;
+  }
+
+  get lastRho(): number | null {
+    return this.#lastRho;
+  }
+
   /** Stale threshold (sim ms) for a device at the current speed. */
   staleThresholdMs(device: DeviceId): number {
+    const cached = this.#staleMs.get(device);
+    if (cached !== undefined) return cached;
     const periodMs =
       device === DGA_DEVICE_ID
         ? this.cfg.sim.clock.dgaPeriodMin * MS_PER_MIN
         : (this.#speed / Math.ceil(this.#speed / this.cfg.sim.clock.maxStepSec)) * MS_PER_SEC;
-    return staleThresholdMs(periodMs, this.#speed, this.cfg);
+    const ms = staleThresholdMs(periodMs, this.#speed, this.cfg);
+    this.#staleMs.set(device, ms);
+    return ms;
   }
 
   apply(frame: EdgeFrame | DgaFrame, opts: ApplyOptions = {}): EdgeApplied | DgaApplied | null {
@@ -194,6 +253,7 @@ export class TwinCore {
     }
     const dtSec = this.#lastEdgeTs === null ? 0 : (ts - this.#lastEdgeTs) / MS_PER_SEC;
     this.#lastEdgeTs = ts;
+    this.#lastEdgePrev = this.#lastEdge;
     this.#lastEdge = f;
     const retrospective = opts.retrospective ?? f.buffered === true;
     const ch = f.ch;
@@ -212,15 +272,20 @@ export class TwinCore {
     const foGood = quality.hotspot_fo === 0;
     const topOilGood = quality.top_oil === 0;
 
-    // Thermal model on the measured inputs.
-    const step = this.#model.step(
-      {
-        loadMva: ch.load_pu * this.cfg.assumptions.puBaseMva,
-        ambientC: ch.ambient_c,
-        fanCmd: ch.fan_cmd === 1,
-      },
-      dtSec,
-    );
+    // Thermal model on the measured inputs. Across a gap > maxStepSec (§7.2 [revised 28 Nov]):
+    // ⌈gap / maxStepSec⌉ substeps, the previous frame's inputs held on all but the last one.
+    // Ageing integrates over the same substeps (model θh while FO is unknown).
+    const prev = this.#lastEdgePrev;
+    const nSub =
+      prev !== null && dtSec > this.#maxStepSec ? Math.ceil(dtSec / this.#maxStepSec) : 1;
+    const subSec = dtSec / nSub;
+    const subH = subSec / (MS_PER_HOUR / MS_PER_SEC);
+    for (let i = 1; i < nSub && prev !== null; i++) {
+      const held = this.#model.step(this.#modelInputs(prev.ch), subSec);
+      if (held.held) this.stats.heldInputs++;
+      this.#lolH = accumulate(this.#lolH, ageingRate(held.state.hotSpotC, this.cfg.ageing), subH);
+    }
+    const step = this.#model.step(this.#modelInputs(ch), subSec);
     if (step.held) this.stats.heldInputs++;
     const model = { hotSpotC: step.state.hotSpotC, topOilC: step.state.topOilC };
     const residualK = foGood ? ch.hotspot_fo_c - model.hotSpotC : null;
@@ -229,13 +294,29 @@ export class TwinCore {
     const hotSpotSource = foGood ? 'fo' : 'model';
     const hotSpotC = foGood ? ch.hotspot_fo_c : model.hotSpotC;
     const ageingV = ageingRate(hotSpotC, this.cfg.ageing);
-    this.#lolH = accumulate(this.#lolH, ageingV, dtSec / (MS_PER_HOUR / MS_PER_SEC));
+    this.#lolH = accumulate(this.#lolH, ageingV, subH);
+    this.#hsMax24h.push(ts, hotSpotC);
+    this.#loadAbove7d.push(ts, ch.load_pu);
 
     // PD ratio over the trailing window.
+    // ρ = mean over (ts − window, ts] / baseline (domain pdRatio), with a running sum so the
+    // 1-s tier does not rescan 3,600 samples per frame.
     this.#pd.push({ tsMs: ts, pdMaxPc: ch.pd_max_pc });
+    this.#pdSum += ch.pd_max_pc;
     const pdFrom = ts - this.cfg.pd.ratioMeanWindowH * MS_PER_HOUR;
-    while ((this.#pd[0]?.tsMs ?? ts) <= pdFrom) this.#pd.shift();
-    const rho = pdRatio(this.#pd, ts, this.#pdBaselinePc, this.cfg.pd);
+    while (this.#pdHead < this.#pd.length && (this.#pd[this.#pdHead] as PdSample).tsMs <= pdFrom) {
+      this.#pdSum -= (this.#pd[this.#pdHead] as PdSample).pdMaxPc;
+      this.#pdHead++;
+    }
+    if (this.#pdHead > PD_COMPACT_AFTER) {
+      this.#pd.splice(0, this.#pdHead);
+      this.#pdHead = 0;
+      this.#pdSum = this.#pd.reduce((a, p) => a + p.pdMaxPc, 0); // re-anchor against drift
+    }
+    const pdN = this.#pd.length - this.#pdHead;
+    const base = this.#pdBaselinePc;
+    const rho = base === null || !(base > 0) || pdN === 0 ? null : this.#pdSum / pdN / base;
+    this.#lastRho = rho;
 
     // Alarms.
     const gapResetMs = this.staleThresholdMs(EDGE_DEVICE_ID);
@@ -277,8 +358,11 @@ export class TwinCore {
       quality,
       events,
     };
+    // Ring of the last historyLimit results, trimmed in batches (shift() per frame is O(n)).
     this.history.push(out);
-    if (this.history.length > this.#historyLimit) this.history.shift();
+    if (this.history.length > this.#historyLimit + HISTORY_TRIM_BATCH)
+      this.history.splice(0, this.history.length - this.#historyLimit);
+    this.#lastEdgeOut = out;
     return out;
   }
 
@@ -342,7 +426,7 @@ export class TwinCore {
     events.push(...this.alarms.evaluate('DGA.C2H2', sample(rise ? 1 : 0)));
     this.events.push(...events);
 
-    return {
+    const dgaOut: DgaApplied = {
       tsMs: ts,
       status,
       rates,
@@ -354,6 +438,15 @@ export class TwinCore {
       co2co,
       events,
     };
+    this.#lastDga = dgaOut;
+    // C₂H₂ 24 h OLS slope for the HI "C₂H₂ > L4 and rising" test (§4.7); C₂H₂ has no rate rule.
+    this.#lastC2h2SlopePerDay = olsSlopePerDay(
+      this.#dgaHistory.map((s) => ({ tsMs: s.tsMs, ppm: s.ppm.c2h2 })),
+      cfg.dga.rate,
+      ts,
+    );
+    this.#lastDgaPpm = ppm;
+    return dgaOut;
   }
 
   /**
@@ -374,6 +467,66 @@ export class TwinCore {
     }
     this.events.push(...events);
     return events;
+  }
+
+  /**
+   * Health index at sim time nowMs from the current core state (§4.7). restricted = any
+   * COMMS.STALE or SENSOR.* instance active (RTN_UNACK does not count).
+   */
+  healthIndex(nowMs: number): HealthIndex {
+    const cfg = this.cfg;
+    const d = this.#lastDga;
+    const restricted = this.alarms
+      .instances()
+      .some(
+        (i) =>
+          (i.ruleId.startsWith('COMMS.STALE') || i.ruleId.startsWith('SENSOR.')) &&
+          i.state !== 'RTN_UNACK',
+      );
+    return computeHealthIndex(
+      {
+        dga:
+          d === null || this.#lastDgaPpm === null
+            ? null
+            : {
+                status: d.status,
+                duvalZone: d.zone,
+                c2h2Ppm: this.#lastDgaPpm.c2h2,
+                c2h2SlopePerDay: this.#lastC2h2SlopePerDay,
+                paperInvolved: d.co2co.code === 'PAPER_INVOLVED',
+              },
+        maxHotSpot24hC: this.#hsMax24h.max(nowMs),
+        pdRatio: this.#lastRho,
+        lifeConsumedPct: lolPct(this.#lolH, cfg.ageing),
+        loadAbovePct7d: this.#loadAbove7d.pctAbove(nowMs),
+        restricted,
+        coolResidualActive: this.#coolSuspect,
+        pdConfirmedByH2: pdConfirmedByH2(this.#lastRho, d?.rates.h2 ?? null, cfg),
+      },
+      cfg,
+    );
+  }
+
+  /** Time to the THERM.HS warning/alarm/critical limits holding the last inputs (§4.3). */
+  forecast(): LimitForecast[] | null {
+    const f = this.#lastEdge;
+    if (f === null || this.#model.state === null) return null;
+    const lim = this.cfg.forecast.limitsC;
+    return forecastTimeToLimits(this.#model, {
+      loadPu: f.ch.load_pu,
+      ambientC: f.ch.ambient_c,
+      horizonMin: this.cfg.forecast.horizonMin,
+      limitsC: [lim.warning, lim.alarm, lim.critical],
+      dtSec: this.cfg.sim.clock.maxStepSec,
+    });
+  }
+
+  #modelInputs(ch: EdgeFrame['ch']): { loadMva: number; ambientC: number; fanCmd: boolean } {
+    return {
+      loadMva: ch.load_pu * this.cfg.assumptions.puBaseMva,
+      ambientC: ch.ambient_c,
+      fanCmd: ch.fan_cmd === 1,
+    };
   }
 
   /** Last applied edge frame (P5 snapshot). */
