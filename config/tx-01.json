@@ -1,0 +1,509 @@
+{
+  "asset": {
+    "id": "TX-01",
+    "name": "132/33 kV, 100 MVA Power Transformer (ONAN/ONAF)"
+  },
+  "assumptions": {
+    "nameplate": {
+      "hvKv": { "value": 132, "src": "design" },
+      "lvKv": { "value": 33, "src": "design" },
+      "ratingOnanMva": { "value": 60, "src": "design" },
+      "ratingOnafMva": { "value": 100, "src": "design" },
+      "vectorGroup": "YNd11",
+      "preservation": "free-breathing conservator",
+      "paper": "non-thermally-upgraded Kraft"
+    },
+    "puBaseMva": { "value": 100, "src": "design" },
+    "site": {
+      "location": "Pantnagar, late November",
+      "ambientMeanC": { "value": 17, "src": "design" },
+      "ambientDailyAmplitudeK": { "value": 7, "src": "design" },
+      "ambientPeakHour": { "value": 15, "src": "design" }
+    },
+    "serviceYears": { "value": 15, "src": "design" },
+    "lifeConsumedAtBootPct": { "value": 28, "src": "design" },
+    "dgaSamplePeriodMin": { "value": 60, "src": "design" },
+    "edgeSamplePeriod": "every tick (one frame per physics substep)",
+    "operatorId": "operator"
+  },
+  "thermal": {
+    "twin": {
+      "x": { "value": 0.8, "src": "check" },
+      "y": { "value": 1.3, "src": "check" },
+      "R": { "value": 6, "src": "check" },
+      "k11": { "value": 0.5, "src": "check" },
+      "k21": { "value": 2.0, "src": "check" },
+      "k22": { "value": 2.0, "src": "check" },
+      "tauWMin": { "value": 7, "src": "check" },
+      "dThetaHrK": { "value": 26, "src": "check" },
+      "stages": {
+        "onan": {
+          "tauOMin": { "value": 210, "src": "check" },
+          "dThetaOrK": { "value": 52, "src": "verified" }
+        },
+        "onaf": {
+          "tauOMin": { "value": 150, "src": "check" },
+          "dThetaOrK": { "value": 52, "src": "check" }
+        }
+      }
+    },
+    "plant": {
+      "x": { "value": 0.8, "src": "check" },
+      "y": { "value": 1.3, "src": "check" },
+      "R": { "value": 6, "src": "check" },
+      "k11": { "value": 0.5, "src": "check" },
+      "k21": { "value": 2.0, "src": "check" },
+      "k22": { "value": 2.0, "src": "check" },
+      "tauWMin": { "value": 7, "src": "check" },
+      "dThetaHrK": { "value": 27, "src": "design" },
+      "stages": {
+        "onan": {
+          "tauOMin": { "value": 231, "src": "design" },
+          "dThetaOrK": { "value": 53, "src": "design" }
+        },
+        "onaf": {
+          "tauOMin": { "value": 165, "src": "design" },
+          "dThetaOrK": { "value": 53, "src": "design" }
+        }
+      }
+    },
+    "fanController": {
+      "onTopOilC": { "value": 65, "src": "design" },
+      "offTopOilC": { "value": 50, "src": "design" }
+    }
+  },
+  "ageing": {
+    "refHotSpotC": { "value": 98, "src": "verified" },
+    "doublingK": { "value": 6, "src": "verified" },
+    "normalLifeH": { "value": 180000, "src": "check" },
+    "dpNew": { "value": 1000, "src": "design" },
+    "dpEndOfLife": { "value": 200, "src": "design" }
+  },
+  "dga": {
+    "backgroundPpm": {
+      "h2": { "value": 30, "src": "design" },
+      "ch4": { "value": 20, "src": "design" },
+      "c2h6": { "value": 25, "src": "design" },
+      "c2h4": { "value": 10, "src": "design" },
+      "c2h2": { "value": 0.3, "src": "design" },
+      "co": { "value": 300, "src": "design" },
+      "co2": { "value": 3000, "src": "design" }
+    },
+    "lossTimeConstantDays": { "value": 60, "src": "design" },
+    "thermalTermOnsetHotSpotC": { "value": 90, "src": "design" },
+    "measurementNoise": {
+      "relativePct": { "value": 3, "src": "design" },
+      "c2h2FloorPpm": { "value": 0.1, "src": "design" }
+    },
+    "bandsPpm": {
+      "h2": {
+        "l2From": { "value": 80, "src": "verified" },
+        "l3From": { "value": 200, "src": "verified" },
+        "l4Above": { "value": 320, "src": "verified" }
+      },
+      "ch4": {
+        "l2From": { "value": 90, "src": "verified" },
+        "l3From": { "value": 150, "src": "verified" },
+        "l4Above": { "value": 210, "src": "verified" }
+      },
+      "c2h6": {
+        "l2From": { "value": 90, "src": "verified" },
+        "l3From": { "value": 170, "src": "verified" },
+        "l4Above": { "value": 250, "src": "verified" }
+      },
+      "c2h4": {
+        "l2From": { "value": 50, "src": "verified" },
+        "l3From": { "value": 100, "src": "verified" },
+        "l4Above": { "value": 150, "src": "verified" }
+      },
+      "c2h2": {
+        "l2From": { "value": 1, "src": "verified" },
+        "l3From": { "value": 2, "src": "verified" },
+        "l4Above": { "value": 3, "src": "verified" }
+      }
+    },
+    "rate": {
+      "olsWindowH": { "value": 24, "src": "design" },
+      "olsMinSamples": { "value": 6, "src": "design" },
+      "limitsPpmPerDay": {
+        "h2": { "value": 10, "src": "design" },
+        "ch4": { "value": 8, "src": "design" },
+        "c2h6": { "value": 8, "src": "design" },
+        "c2h4": { "value": 5, "src": "design" },
+        "co": { "value": 50, "src": "design" }
+      }
+    },
+    "c2h2Rule": {
+      "consecutiveRisePpm": { "value": 1, "src": "design" },
+      "absoluteAbovePpm": { "value": 3, "src": "design" }
+    },
+    "paperInvolvementCo2CoBelow": { "value": 3, "src": "check" }
+  },
+  "pd": {
+    "sim": {
+      "medianPc": { "value": 20, "src": "design" },
+      "logSigma": { "value": 0.4, "src": "design" },
+      "pulseRatePps": { "value": 5, "src": "design" }
+    },
+    "baseline": {
+      "fromDay": { "value": -30, "src": "design" },
+      "toDay": { "value": -23, "src": "design" },
+      "meanWindowH": { "value": 1, "src": "design" }
+    },
+    "ratioMeanWindowH": { "value": 1, "src": "design" }
+  },
+  "quality": {
+    "rangeBounds": {
+      "ambientC": {
+        "min": { "value": -40, "src": "design" },
+        "max": { "value": 60, "src": "design" }
+      },
+      "loadPu": {
+        "min": { "value": 0, "src": "design" },
+        "max": { "value": 2.0, "src": "design" }
+      },
+      "temperatureC": {
+        "min": { "value": -40, "src": "design" },
+        "max": { "value": 200, "src": "design" }
+      },
+      "pdMaxPc": {
+        "min": { "value": 0, "src": "design" },
+        "max": { "value": 100000, "src": "design" }
+      },
+      "gasPpm": {
+        "min": { "value": 0, "src": "design" },
+        "max": { "value": 100000, "src": "design" }
+      },
+      "co2Ppm": {
+        "min": { "value": 0, "src": "design" },
+        "max": { "value": 50000, "src": "design" }
+      },
+      "futureToleranceS": { "value": 5, "src": "design" }
+    },
+    "spike": {
+      "maxDeltaKPerMin": { "value": 5, "src": "design" }
+    },
+    "stuck": {
+      "windowSamples": { "value": 30, "src": "design" },
+      "minLoadChangePu": { "value": 0.1, "src": "design" }
+    },
+    "stale": {
+      "periodMultiplier": { "value": 3, "src": "design" },
+      "reorderWindowWallS": { "value": 2, "src": "design" },
+      "transportLatencyWallS": { "value": 2, "src": "design" }
+    }
+  },
+  "hi": {
+    "weights": {
+      "dga": { "value": 10, "src": "design" },
+      "thermal": { "value": 8, "src": "design" },
+      "pd": { "value": 8, "src": "design" },
+      "life": { "value": 6, "src": "design" },
+      "load": { "value": 4, "src": "design" }
+    },
+    "scores": {
+      "thermal": {
+        "input": "max hot-spot over window (degC)",
+        "windowH": { "value": 24, "src": "design" },
+        "s4": { "op": "lte", "limit": { "value": 98, "src": "design" } },
+        "s3": { "op": "lte", "limit": { "value": 110, "src": "design" } },
+        "s2": { "op": "lte", "limit": { "value": 120, "src": "design" } },
+        "s1": { "op": "lte", "limit": { "value": 140, "src": "design" } }
+      },
+      "pd": {
+        "input": "PD ratio rho",
+        "s4": { "op": "lt", "limit": { "value": 1.5, "src": "design" } },
+        "s3": { "op": "lt", "limit": { "value": 2, "src": "design" } },
+        "s2": { "op": "lt", "limit": { "value": 5, "src": "design" } },
+        "s1": { "op": "lt", "limit": { "value": 10, "src": "design" } }
+      },
+      "life": {
+        "input": "insulation life consumed (%)",
+        "s4": { "op": "lt", "limit": { "value": 25, "src": "design" } },
+        "s3": { "op": "lt", "limit": { "value": 50, "src": "design" } },
+        "s2": { "op": "lt", "limit": { "value": 75, "src": "design" } },
+        "s1": { "op": "lt", "limit": { "value": 100, "src": "design" } }
+      },
+      "load": {
+        "input": "% of window with load above overPu",
+        "windowDays": { "value": 7, "src": "design" },
+        "overPu": { "value": 1.0, "src": "design" },
+        "s4": { "op": "lte", "limit": { "value": 0, "src": "design" } },
+        "s3": { "op": "lt", "limit": { "value": 5, "src": "design" } },
+        "s2": { "op": "lt", "limit": { "value": 15, "src": "design" } },
+        "s1": { "op": "lt", "limit": { "value": 30, "src": "design" } }
+      }
+    },
+    "capIfAnyZero": { "value": 30, "src": "design" },
+    "bands": {
+      "veryGoodFrom": { "value": 85, "src": "check" },
+      "goodFrom": { "value": 70, "src": "check" },
+      "fairFrom": { "value": 50, "src": "check" },
+      "poorFrom": { "value": 30, "src": "check" }
+    }
+  },
+  "alarms": {
+    "rules": [
+      {
+        "id": "THERM.HS",
+        "signal": "hot-spot (fibre-optic, else model)",
+        "unit": "degC",
+        "op": "gt",
+        "ladder": [
+          { "severity": "info", "setpoint": { "value": 98, "src": "check" } },
+          { "severity": "warning", "setpoint": { "value": 110, "src": "check" } },
+          { "severity": "alarm", "setpoint": { "value": 120, "src": "check" } },
+          { "severity": "critical", "setpoint": { "value": 140, "src": "check" } }
+        ],
+        "deadband": { "kind": "abs", "amount": { "value": 2, "src": "design" } },
+        "onDelay": { "unit": "min", "amount": { "value": 5, "src": "design" } },
+        "offDelay": { "unit": "min", "amount": { "value": 5, "src": "design" } },
+        "standardRef": {
+          "id": "IEC 60076-7",
+          "clause": "98 reference, 120 normal cyclic, 140 emergency",
+          "confidence": "check"
+        }
+      },
+      {
+        "id": "THERM.TO",
+        "signal": "top-oil",
+        "unit": "degC",
+        "op": "gt",
+        "ladder": [
+          { "severity": "warning", "setpoint": { "value": 95, "src": "check" } },
+          { "severity": "alarm", "setpoint": { "value": 105, "src": "check" } },
+          { "severity": "critical", "setpoint": { "value": 115, "src": "check" } }
+        ],
+        "deadband": { "kind": "abs", "amount": { "value": 2, "src": "design" } },
+        "onDelay": { "unit": "min", "amount": { "value": 5, "src": "design" } },
+        "offDelay": { "unit": "min", "amount": { "value": 5, "src": "design" } },
+        "standardRef": { "id": "IEC 60076-7", "confidence": "check" }
+      },
+      {
+        "id": "LOAD.OVER",
+        "signal": "load K",
+        "unit": "pu",
+        "op": "gt",
+        "ladder": [
+          { "severity": "info", "setpoint": { "value": 1.0, "src": "design" } },
+          { "severity": "alarm", "setpoint": { "value": 1.3, "src": "design" } }
+        ],
+        "deadband": { "kind": "abs", "amount": { "value": 0.03, "src": "design" } },
+        "onDelay": { "unit": "min", "amount": { "value": 5, "src": "design" } },
+        "offDelay": { "unit": "min", "amount": { "value": 5, "src": "design" } },
+        "standardRef": { "id": "TX-01 design", "confidence": "design" }
+      },
+      {
+        "id": "COOL.RESIDUAL",
+        "signal": "residual r = measured - model hot-spot",
+        "unit": "K",
+        "op": "gt",
+        "ladder": [{ "severity": "alarm", "setpoint": { "value": 7, "src": "design" } }],
+        "deadband": { "kind": "abs", "amount": { "value": 2, "src": "design" } },
+        "onDelay": { "unit": "min", "amount": { "value": 30, "src": "design" } },
+        "offDelay": { "unit": "min", "amount": { "value": 15, "src": "design" } },
+        "standardRef": {
+          "id": "TX-01 design",
+          "clause": "healthy r <= 3.5 K",
+          "confidence": "design"
+        }
+      },
+      {
+        "id": "DGA.STATUS",
+        "signal": "DGA status (1/2/3)",
+        "unit": "status",
+        "op": "eq",
+        "ladder": [
+          { "severity": "warning", "setpoint": { "value": 2, "src": "check" } },
+          { "severity": "alarm", "setpoint": { "value": 3, "src": "check" } }
+        ],
+        "deadband": null,
+        "onDelay": { "unit": "samples", "amount": { "value": 1, "src": "design" } },
+        "offDelay": { "unit": "samples", "amount": { "value": 2, "src": "design" } },
+        "standardRef": {
+          "id": "IEEE C57.104-2019",
+          "clause": "status logic (L1/L3 proxy bands)",
+          "confidence": "check"
+        }
+      },
+      {
+        "id": "DGA.RATE.<gas>",
+        "signal": "24 h OLS slope per gas",
+        "unit": "ppm/day",
+        "op": "gt",
+        "thresholdsFrom": "dga.rate.limitsPpmPerDay",
+        "ladder": [{ "severity": "warning" }],
+        "deadband": { "kind": "rel", "amount": { "value": 10, "src": "design" } },
+        "onDelay": { "unit": "samples", "amount": { "value": 2, "src": "design" } },
+        "offDelay": { "unit": "samples", "amount": { "value": 3, "src": "design" } },
+        "standardRef": { "id": "TX-01 design", "confidence": "design" }
+      },
+      {
+        "id": "DGA.C2H2",
+        "signal": "C2H2 consecutive rise or absolute level",
+        "unit": "ppm",
+        "op": "gte",
+        "thresholdsFrom": "dga.c2h2Rule",
+        "ladder": [{ "severity": "critical" }],
+        "deadband": null,
+        "onDelay": { "unit": "samples", "amount": { "value": 1, "src": "design" } },
+        "offDelay": { "unit": "samples", "amount": { "value": 6, "src": "design" } },
+        "standardRef": {
+          "id": "IEEE C57.104-2019",
+          "clause": "C2H2 emphasis; RM rate alert",
+          "confidence": "check"
+        }
+      },
+      {
+        "id": "PD.LEVEL",
+        "signal": "PD ratio rho",
+        "unit": "ratio",
+        "op": "gte",
+        "ladder": [
+          { "severity": "warning", "setpoint": { "value": 2, "src": "design" } },
+          { "severity": "alarm", "setpoint": { "value": 5, "src": "design" } }
+        ],
+        "deadband": { "kind": "abs", "amount": { "value": 0.3, "src": "design" } },
+        "onDelay": { "unit": "min", "amount": { "value": 30, "src": "design" } },
+        "offDelay": { "unit": "min", "amount": { "value": 30, "src": "design" } },
+        "standardRef": {
+          "id": "TX-01 design",
+          "clause": "RM 'PD > 100 pC'",
+          "confidence": "design"
+        }
+      },
+      {
+        "id": "COMMS.STALE.<device>",
+        "signal": "no applied frame (quality.stale)",
+        "unit": "s",
+        "op": "gt",
+        "thresholdsFrom": "quality.stale",
+        "ladder": [{ "severity": "sensor" }],
+        "deadband": null,
+        "onDelay": null,
+        "offDelay": null,
+        "standardRef": { "id": "GE Perception-style comms alarm", "confidence": "design" }
+      },
+      {
+        "id": "SENSOR.<channel>",
+        "signal": "stuck / spike quality bits",
+        "unit": "flag",
+        "op": "eq",
+        "thresholdsFrom": "quality",
+        "ladder": [{ "severity": "sensor" }],
+        "deadband": null,
+        "onDelay": { "unit": "samples", "amount": { "value": 3, "src": "design" } },
+        "offDelay": { "unit": "samples", "amount": { "value": 10, "src": "design" } },
+        "standardRef": { "id": "TX-01 design", "confidence": "design" }
+      }
+    ]
+  },
+  "sim": {
+    "load": {
+      "basePu": { "value": 0.4, "src": "design" },
+      "morningPeak": {
+        "amplitudePu": { "value": 0.3, "src": "design" },
+        "centreHour": { "value": 8, "src": "design" },
+        "widthH": { "value": 1.5, "src": "design" }
+      },
+      "eveningPeak": {
+        "amplitudePu": { "value": 0.55, "src": "design" },
+        "centreHour": { "value": 20, "src": "design" },
+        "widthH": { "value": 2, "src": "design" }
+      },
+      "weekendFactor": { "value": 0.85, "src": "design" },
+      "ar1Phi": { "value": 0.95, "src": "design" },
+      "ar1SigmaPct": { "value": 3, "src": "design" }
+    },
+    "sensorNoise": {
+      "temperatureSigmaC": { "value": 0.3, "src": "design" },
+      "hotSpotFoSigmaC": { "value": 0.5, "src": "design" }
+    },
+    "scenarios": {
+      "OVERLOAD": {
+        "loadPu": {
+          "min": { "value": 1.2, "src": "design" },
+          "max": { "value": 1.5, "src": "design" }
+        },
+        "durationH": {
+          "min": { "value": 2, "src": "design" },
+          "max": { "value": 6, "src": "design" }
+        }
+      },
+      "COOLING_DEGRADATION": {
+        "severity": {
+          "min": { "value": 0.5, "src": "design" },
+          "max": { "value": 1.0, "src": "design" }
+        },
+        "onafStageMvaLossPerSeverity": { "value": 40, "src": "design" },
+        "fanCmdStillOn": true
+      },
+      "THERMAL_FAULT": {
+        "rampDays": { "value": 5, "src": "design" },
+        "totalRatePpmPerDay": {
+          "min": { "value": 5, "src": "design" },
+          "max": { "value": 20, "src": "design" }
+        },
+        "stageRatios": [
+          {
+            "ch4": { "value": 85, "src": "design" },
+            "c2h4": { "value": 13, "src": "design" },
+            "c2h2": { "value": 2, "src": "design" }
+          },
+          {
+            "ch4": { "value": 60, "src": "design" },
+            "c2h4": { "value": 38, "src": "design" },
+            "c2h2": { "value": 2, "src": "design" }
+          },
+          {
+            "ch4": { "value": 25, "src": "design" },
+            "c2h4": { "value": 72, "src": "design" },
+            "c2h2": { "value": 3, "src": "design" }
+          }
+        ],
+        "optionalCoRise": true
+      },
+      "ARCING": {
+        "durationH": { "value": 6, "src": "design" },
+        "c2h2AddPpm": {
+          "min": { "value": 10, "src": "design" },
+          "max": { "value": 50, "src": "design" }
+        },
+        "h2AddPpm": {
+          "min": { "value": 50, "src": "design" },
+          "max": { "value": 200, "src": "design" }
+        },
+        "ratio": {
+          "ch4": { "value": 15, "src": "design" },
+          "c2h4": { "value": 30, "src": "design" },
+          "c2h2": { "value": 55, "src": "design" }
+        }
+      },
+      "PD_ACTIVITY": {
+        "medianMultiplier": {
+          "min": { "value": 2, "src": "design" },
+          "max": { "value": 10, "src": "design" }
+        },
+        "pulseRateMultiplier": { "value": 5, "src": "design" },
+        "h2RatePpmPerDay": {
+          "min": { "value": 1, "src": "design" },
+          "max": { "value": 5, "src": "design" }
+        }
+      },
+      "SENSOR_STUCK": {
+        "channel": "hotspot_fo_c"
+      }
+    },
+    "chaos": {
+      "dupRate": { "value": 0.05, "src": "design" },
+      "reorderRate": { "value": 0.05, "src": "design" },
+      "reorderDelayTicks": { "value": 1, "src": "design" },
+      "lateRate": { "value": 0.01, "src": "design" },
+      "lateDelayTicks": {
+        "min": { "value": 3, "src": "design" },
+        "max": { "value": 5, "src": "design" }
+      },
+      "outageMin": { "value": 20, "src": "design" }
+    }
+  }
+}

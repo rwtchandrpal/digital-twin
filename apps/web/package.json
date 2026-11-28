@@ -1,0 +1,16 @@
+{
+  "name": "@twin/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TX-01 operator dashboard (placeholder until P6)",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@twin/domain": "*"
+  }
+}

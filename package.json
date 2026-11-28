@@ -1,0 +1,32 @@
+{
+  "name": "tx-01-digital-twin",
+  "private": true,
+  "type": "module",
+  "description": "Digital shadow of one 132/33 kV, 60/100 MVA ONAN/ONAF transformer (TX-01)",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/domain",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "npm run lint --workspaces",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

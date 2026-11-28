@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+package-lock.json
+# Authored source documents: never reformat
+CLAUDE.md
+docs/architecture.md
+docs/implementation_plan.md
+docs/brief.md
