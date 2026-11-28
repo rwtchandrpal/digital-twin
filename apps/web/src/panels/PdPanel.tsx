@@ -16,6 +16,7 @@ import { fmtAxisTs, fmtPc, fmtPps, fmtRatio, NBSP } from '../format.js';
 import { hourlyMeans, rollingHourMean, type HourMean } from '../pd.js';
 import { timeZoneOf, useTwin, useView } from '../store.js';
 import { rawHorizonMs } from '../view.js';
+import { RULE } from '../ruleIds.js';
 import { tintOf } from '../schematic.js';
 import { thresholdStyles } from '../thresholds.js';
 import { useChart } from '../useChart.js';
@@ -103,10 +104,10 @@ export function PdPanel() {
   }, [pbAt, pbRaw]);
 
   const shown = playback ? pbData : data;
-  const rule = asset?.rules.find((r) => r.id === 'PD.LEVEL');
+  const rule = asset?.rules.find((r) => r.id === RULE.pdLevel);
   const base = pd?.baselinePc ?? null;
   const pdLevel = alarms.find(
-    (a) => a.ruleId === 'PD.LEVEL' && (a.state === 'ACTIVE_UNACK' || a.state === 'ACTIVE_ACK'),
+    (a) => a.ruleId === RULE.pdLevel && (a.state === 'ACTIVE_UNACK' || a.state === 'ACTIVE_ACK'),
   );
 
   const option = useMemo(() => {

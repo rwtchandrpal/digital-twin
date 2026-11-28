@@ -28,6 +28,7 @@ import { fmtAxisTs, fmtDurationMin, fmtSimTs, fmtTemp, NBSP } from '../format.js
 import type { RingPoint } from '../reducers.js';
 import { timeZoneOf, useTwin, useView } from '../store.js';
 import { rawHorizonMs } from '../view.js';
+import { RULE } from '../ruleIds.js';
 import { useChart } from '../useChart.js';
 import type { TelemetryJson } from '../types.js';
 import { PanelTitle } from '../components/common.js';
@@ -135,7 +136,8 @@ export function HotSpotChart() {
 
   const list = alarms;
   const residualActive = list.some(
-    (a) => a.ruleId === 'COOL.RESIDUAL' && (a.state === 'ACTIVE_UNACK' || a.state === 'ACTIVE_ACK'),
+    (a) =>
+      a.ruleId === RULE.coolResidual && (a.state === 'ACTIVE_UNACK' || a.state === 'ACTIVE_ACK'),
   );
 
   const option = useMemo(() => {
@@ -163,7 +165,7 @@ export function HotSpotChart() {
     const tm = cssVar('--text-muted');
     const grid = cssVar('--border');
     // [revised 28 Nov] Neutral lines; only the rung of the ACTIVE THERM.HS severity is coloured.
-    const rule = asset.rules.find((r) => r.id === 'THERM.HS');
+    const rule = asset.rules.find((r) => r.id === RULE.thermHs);
     const thresholds = (rule === undefined ? [] : thresholdStyles(rule, list)).map((l) => ({
       yAxis: l.value,
       lineStyle: { color: cssVar(l.color), type: l.type, width: l.width },

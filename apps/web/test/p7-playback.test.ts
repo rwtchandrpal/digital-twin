@@ -108,7 +108,7 @@ describe('scrubberMarkers', () => {
         severity: 'sensor',
         value: null,
         actor: 'engine',
-        rule_id: 'SENSOR.hotspot_fo_c',
+        rule_id: 'SENSOR.hotspot_fo',
       },
       {
         id: 7,

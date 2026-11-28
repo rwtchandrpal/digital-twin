@@ -18,6 +18,7 @@ import {
   NBSP,
 } from '../format.js';
 import { kpiLoadState, regionStates, type RegionState } from '../schematic.js';
+import { RULE_PREFIX } from '../ruleIds.js';
 import { timeZoneOf, useTwin, useView } from '../store.js';
 import { SrcBadge, StaleNote, Tag } from '../components/common.js';
 
@@ -66,7 +67,10 @@ export function KpiTiles() {
   const tz = timeZoneOf(asset);
   const playback = live.source === 'playback';
   const comms = list.find(
-    (a) => a.ruleId.startsWith('COMMS.STALE') && a.state !== 'NORMAL' && a.state !== 'RTN_UNACK',
+    (a) =>
+      a.ruleId.startsWith(RULE_PREFIX.commsStale) &&
+      a.state !== 'NORMAL' &&
+      a.state !== 'RTN_UNACK',
   );
   // In playback a COMMS.STALE active at `at` still greys the values (they were stale then).
   const stale = (!playback && conn !== 'live') || comms !== undefined;

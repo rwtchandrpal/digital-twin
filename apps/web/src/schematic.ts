@@ -5,6 +5,7 @@
  */
 import type { Severity } from '@twin/domain';
 import type { AlarmJson } from './types.js';
+import { RULE, RULE_PREFIX } from './ruleIds.js';
 
 /** The fields the mapping reads: live AlarmJson and playback rows both satisfy it. */
 type AlarmLike = Pick<AlarmJson, 'ruleId' | 'state' | 'severity'>;
@@ -16,19 +17,20 @@ export type RegionStates = Record<Region, RegionState>;
 const RANK: Readonly<Record<string, number>> = { sensor: 1, warning: 2, alarm: 3, critical: 4 };
 const THERMAL_ZONES = new Set(['T1', 'T2', 'T3']);
 
-const isDgaDetect = (id: string): boolean => id === 'DGA.STATUS' || id.startsWith('DGA.RATE.');
+const isDgaDetect = (id: string): boolean =>
+  id === RULE.dgaStatus || id.startsWith(RULE_PREFIX.dgaRate);
 
 /** Regions governed by one rule, given the gated Duval zone. */
 function regionsOf(ruleId: string, gatedZone: string | null): Region[] {
-  if (ruleId === 'THERM.HS') return ['windings'];
-  if (ruleId === 'COOL.RESIDUAL') return ['windings', 'radiators'];
-  if (ruleId === 'THERM.TO' || ruleId === 'DGA.C2H2') return ['oilTank'];
+  if (ruleId === RULE.thermHs) return ['windings'];
+  if (ruleId === RULE.coolResidual) return ['windings', 'radiators'];
+  if (ruleId === RULE.thermTo || ruleId === RULE.dgaC2h2) return ['oilTank'];
   if (isDgaDetect(ruleId))
     return gatedZone !== null && THERMAL_ZONES.has(gatedZone)
       ? ['oilTank', 'windings']
       : ['oilTank'];
-  if (ruleId === 'PD.LEVEL') return ['pdMarker'];
-  if (ruleId === 'SENSOR.hotspot_fo_c') return ['foProbe'];
+  if (ruleId === RULE.pdLevel) return ['pdMarker'];
+  if (ruleId === RULE.sensorFo) return ['foProbe'];
   return [];
 }
 
@@ -57,7 +59,7 @@ export function regionStates(alarms: readonly AlarmLike[], gatedZone: string | n
 export function kpiLoadState(alarms: readonly AlarmLike[]): RegionState {
   let s: RegionState = null;
   for (const al of alarms)
-    if (al.state !== 'NORMAL' && al.ruleId === 'LOAD.OVER') s = worse(s, al.severity);
+    if (al.state !== 'NORMAL' && al.ruleId === RULE.loadOver) s = worse(s, al.severity);
   return s;
 }
 

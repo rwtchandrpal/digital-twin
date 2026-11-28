@@ -8,7 +8,7 @@
  *  - oilTank ← THERM.TO, DGA.STATUS, DGA.RATE.*, DGA.C2H2
  *  - radiators ← COOL.RESIDUAL
  *  - pdMarker ← PD.LEVEL
- *  - foProbe ← SENSOR.hotspot_fo_c
+ *  - foProbe ← SENSOR.hotspot_fo
  *  - worst severity wins (critical > alarm > warning > sensor); info is an ISA alert → neutral;
  *    active = state <> 'NORMAL'
  *  - LOAD.OVER colours no region, only the load KPI border
@@ -97,12 +97,12 @@ describe('regionStates', () => {
     });
   });
 
-  it('PD.LEVEL → PD marker; SENSOR.hotspot_fo_c → FO probe', () => {
+  it('PD.LEVEL → PD marker; SENSOR.hotspot_fo → FO probe', () => {
     expect(regionStates([a('PD.LEVEL', 'warning')], null)).toEqual({
       ...NEUTRAL,
       pdMarker: 'warning',
     });
-    expect(regionStates([a('SENSOR.hotspot_fo_c', 'sensor')], null)).toEqual({
+    expect(regionStates([a('SENSOR.hotspot_fo', 'sensor')], null)).toEqual({
       ...NEUTRAL,
       foProbe: 'sensor',
     });

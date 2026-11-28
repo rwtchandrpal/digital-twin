@@ -75,7 +75,7 @@ export function scenarioSpecs(cfg: TxConfig): ScenarioSpec[] {
     {
       type: 'SENSOR_STUCK',
       title: 'FO sensor stuck',
-      hint: 'SENSOR.hotspot_fo_c (slate), model fallback, HI restricted, no asset alarm',
+      hint: 'SENSOR.hotspot_fo (slate), model fallback, HI restricted, no asset alarm',
       param: null,
       durationH: null,
     },
