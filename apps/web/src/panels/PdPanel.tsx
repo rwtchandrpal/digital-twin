@@ -9,7 +9,8 @@ import { getTelemetry } from '../api.js';
 import { cssVar } from '../echarts.js';
 import { fmtAxisTs, fmtPc, fmtPps, fmtRatio, NBSP } from '../format.js';
 import { hourlyMeans, rollingHourMean, type HourMean } from '../pd.js';
-import { timeZoneOf, useTwin } from '../store.js';
+import { alarmList, timeZoneOf, useTwin } from '../store.js';
+import { thresholdStyles } from '../thresholds.js';
 import { useChart } from '../useChart.js';
 import { PanelTitle, Tag } from '../components/common.js';
 
@@ -23,6 +24,7 @@ export function PdPanel() {
   const pd = useTwin((s) => s.data.live?.pd ?? null);
   const nowSim = useTwin((s) => s.data.live?.simTs ?? null);
   const epoch = useTwin((s) => s.data.historyEpoch);
+  const alarms = useTwin((s) => s.data.alarms);
   const [data, setData] = useState<{
     pc: HourMean[];
     pps: HourMean[];
@@ -73,7 +75,7 @@ export function PdPanel() {
     if (base !== null) {
       lines.push({
         yAxis: base,
-        lineStyle: { color: cssVar('--offline'), type: 'dotted', width: 1 },
+        lineStyle: { color: tm, type: 'dotted', width: 1 },
         label: {
           formatter: `baseline ${fmtPc(base)}`,
           position: 'insideEndTop',
@@ -81,19 +83,22 @@ export function PdPanel() {
           fontSize: 10,
         },
       });
-      for (const l of rule?.ladder ?? []) {
-        const k = l.setpoint as unknown as number;
+      // [revised 28 Nov] Neutral 2×/5× lines; only the rung of the ACTIVE PD.LEVEL severity is coloured.
+      const styles =
+        rule === undefined
+          ? []
+          : thresholdStyles(rule, alarmList(alarms), { scale: base, unit: 'pC', ratio: true });
+      for (const l of styles)
         lines.push({
-          yAxis: k * base,
-          lineStyle: { color: cssVar(l.severity === 'warning' ? '--warn' : '--crit'), width: 1 },
+          yAxis: l.value,
+          lineStyle: { color: cssVar(l.color), type: l.type, width: l.width },
           label: {
-            formatter: `ρ ${k}× · ${rule?.standardRef.id ?? ''} [D]`,
+            formatter: l.label,
             position: 'insideEndTop',
-            color: tm,
+            color: cssVar(l.labelColor),
             fontSize: 10,
           },
         });
-      }
     }
     return {
       animation: false,
@@ -127,7 +132,7 @@ export function PdPanel() {
         },
       ],
     };
-  }, [data, asset, base, rule, tz]);
+  }, [data, asset, base, rule, tz, alarms]);
 
   const el = useChart(option);
 

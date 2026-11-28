@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getEvents, getTelemetry } from '../api.js';
+import { thresholdStyles } from '../thresholds.js';
 import { chartSeries, needsRefetch, RANGES, type FetchMark, type RangeId } from '../chartWindow.js';
 import { cssVar } from '../echarts.js';
 import { fmtAxisTs, fmtDurationMin, fmtSimTs, fmtTemp, NBSP } from '../format.js';
@@ -96,24 +97,15 @@ export function HotSpotChart() {
     const tp = cssVar('--text-primary');
     const tm = cssVar('--text-muted');
     const grid = cssVar('--border');
+    // [revised 28 Nov] Neutral lines; only the rung of the ACTIVE THERM.HS severity is coloured.
     const rule = asset.rules.find((r) => r.id === 'THERM.HS');
-    const ref = rule?.standardRef;
-    const conf = ref?.confidence === 'check' ? ' [C]' : ref?.confidence === 'design' ? ' [D]' : '';
-    const lineStyleFor = (sev: string) =>
-      sev === 'info'
-        ? { color: cssVar('--offline'), type: 'dotted', width: 1 }
-        : sev === 'warning'
-          ? { color: cssVar('--warn'), type: 'solid', width: 1 }
-          : sev === 'alarm'
-            ? { color: cssVar('--crit'), type: 'solid', width: 1 }
-            : { color: cssVar('--crit'), type: 'solid', width: 2 };
-    const thresholds = (rule?.ladder ?? []).map((l) => ({
-      yAxis: l.setpoint as unknown as number,
-      lineStyle: lineStyleFor(l.severity),
+    const thresholds = (rule === undefined ? [] : thresholdStyles(rule, list)).map((l) => ({
+      yAxis: l.value,
+      lineStyle: { color: cssVar(l.color), type: l.type, width: l.width },
       label: {
-        formatter: `${l.setpoint as unknown as number}${NBSP}°C · ${ref?.id ?? ''}${conf}`,
+        formatter: l.label,
         position: 'insideEndTop',
-        color: tm,
+        color: cssVar(l.labelColor),
         fontSize: 10,
       },
     }));
@@ -276,7 +268,7 @@ export function HotSpotChart() {
       ],
       series,
     };
-  }, [asset, history, ring, nowSim, range, flags, scenarios, residualActive, tz]);
+  }, [asset, history, ring, nowSim, range, flags, scenarios, residualActive, tz, alarms]);
 
   const el = useChart(option);
   const fc = live?.forecast ?? null;

@@ -479,7 +479,7 @@ All are **user decisions** on the AI's P6 findings unless marked "AI choice, for
 
 ## 28 Nov 2026: P6 implementation notes (AI choices, for review) and one spec conflict
 
-- **Spec conflict for review (not resolved by the AI):** §9.5 specifies the hot-spot threshold `markLine`s as 110 amber, 120 red, 140 red (thicker), and the PD 2×/5× lines follow the same rule. The P6 criterion "colour-by-exception audit" says the healthy screen shows no red or amber anywhere. Both cannot hold. **Implemented: §9.5 as written** (threshold lines coloured, everything else neutral when healthy). Options: (a) keep, and reword the audit to "no red or amber except threshold reference lines"; (b) draw thresholds in neutral greys with distinct dash patterns and colour a line only once it is crossed.
+- **Spec conflict for review (not resolved by the AI)** [resolved 28 Nov by user decision, see "P6 threshold lines" below]: §9.5 specifies the hot-spot threshold `markLine`s as 110 amber, 120 red, 140 red (thicker), and the PD 2×/5× lines follow the same rule. The P6 criterion "colour-by-exception audit" says the healthy screen shows no red or amber anywhere. Both cannot hold. **Implemented: §9.5 as written** (threshold lines coloured, everything else neutral when healthy). Options: (a) keep, and reword the audit to "no red or amber except threshold reference lines"; (b) draw thresholds in neutral greys with distinct dash patterns and colour a line only once it is crossed.
 - **Duval hollow cumulative marker** is drawn only when that point is evaluated (`duvalCumulative.evaluated`). A healthy background classifies as T2 (§4.4), and a marker in T2 under a "Not evaluated" banner still reads as a diagnosis. The trajectory and the latest incremental point follow §9.5 unchanged.
 - **Schematic colouring** uses every open instance (`state <> 'NORMAL'`, so RTN_UNACK too) as written into §9.5; info alerts are neutral. Severity order critical > alarm > warning > sensor.
 - **Stale display:** values are greyed with "stale since hh:mm" while the stream is not live (since = the frozen SIM time) or while `COMMS.STALE.*` is active (since = its raise time).
@@ -491,3 +491,14 @@ All are **user decisions** on the AI's P6 findings unless marked "AI choice, for
 - **Bundle:** one 830 kB chunk (275 kB gzip: React, ECharts core with Line/Bar, zod via the domain index). `chunkSizeWarningLimit` raised to 1,200 kB rather than code-splitting a single-page console.
 - **Simulator drawer and playback** exist as labelled placeholders (button, Esc/`L` keys, banner with Return to Live); their content is P7.
 - (§9.5, P6)
+
+## 28 Nov 2026: P6 threshold lines: neutral, coloured by the active alarm (user decision)
+
+- **Conflict:** §9.5 coloured the threshold lines (110 amber, 120/140 red) while the P6 audit allows no amber or red on a healthy screen.
+- **Chosen:** all limit lines neutral when healthy, distinguished by style and weight, not hue: 98 °C grey dotted (V = 1 reference, never coloured), 110 grey dashed, 120 grey solid, 140 grey solid and thicker; labels `--text-muted` with value and source. Only the line whose level matches the **current severity of the active instance** of its rule is coloured (warning → 110 `--warn`, alarm → 120 `--crit`, critical → 140 `--crit`; label in the matching `-fg`). "Active" = ACTIVE_UNACK or ACTIVE_ACK; RTN_UNACK and NORMAL are grey. The same rule covers the PD 2×/5× lines (PD.LEVEL) and any other limit line.
+- **Driven by the alarm, not the value:** the chart reads the store's active alarm, never measured-vs-limit, so it agrees with the engine's on-delay and deadband. Seen live: FO 120.4 °C with THERM.HS still at warning (alarm on-delay running) → only 110 amber, 120 grey; after escalation → 120 red, 110 grey.
+- **Rejected:** colouring by crossing (disagrees with the alarm engine during on-delays and inside deadbands); keeping §9.5 and exempting threshold lines from the audit.
+- **Implementation:** pure `thresholdStyles(rule, activeAlarms, opts?)` in `apps/web/src/thresholds.ts`; tests first in `apps/web/test/thresholds.test.ts` (10 tests). Mutation check, all killed: colour every rung when any instance is active (5 failures), RTN_UNACK counted as active (1), critical not thicker (6), info rung coloured (1). The PD baseline line also moved from `--offline` to neutral `--text-muted` (slate is a status colour).
+- **The colour-by-exception audit now holds with no exemptions.**
+- **AI choices approved:** the hollow Duval cumulative point only once evaluated; the hot-spot KPI tile (checked: all four tiles fit Band 1's 4 columns at 1280 px, one line each, no overflow); the P7 placeholders; `tokens.css` excluded from Prettier.
+- (§9.5, §9.7, P6)
