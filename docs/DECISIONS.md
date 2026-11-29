@@ -627,4 +627,9 @@ All are **user decisions** on the AI's P9 docs audit.
   - **Where to record:** locally with `docker compose up --build`, not on the shared Render instance.
   - **Script values corrected from the dry run:** healthy HI 93.1 (not 96: the load factor scores 3 on that boot); a 20 ppm/day thermal fault ends at HI 72.2 Good (not Poor); the cooling derate figure follows live ambient (0.75 pu at 20.7 °C, 0.77 pu at 18 °C).
   - `docs/demo_runbook.md`.
-- (§4.4, §9.3, §11, P9)
+- **HI flicker at the C₂H₂ L4 edge (found in the dry run; documented, not fixed).**
+  - **Seen:** on day 5.0–5.4 of a 20 ppm/day THERMAL_FAULT (seed 42), the HI switched 72.2 ↔ 30 on consecutive DGA samples.
+  - **Likely cause (read only, `hi.ts` `scoreDga`):** the DGA factor scores 0 when `gasBand('c2h2') === 4` (C₂H₂ > 3 ppm, `l4Above` exclusive) **and** `c2h2Rising` (slope > 0.25 ppm/day). The 28 Nov 0.25 ppm/day margin removed flicker on the slope half. The level half is a per-sample comparison with no hysteresis. With C₂H₂ at about 3 ppm and analyser σ = max(1.5 % · C, 0.05) ≈ 0.05 ppm, the band flips 4 ↔ 3 with noise. The score goes 0 ↔ 1, and the worst-case cap switches the HI 30 ↔ 72.2. The `DGA.C2H2` alarm is unaffected (6-sample off-delay).
+  - **Options for later:** a deadband on the level (e.g. clear below 3 − 2σ), or require the band-4 condition on 2 consecutive samples.
+  - **Chosen now:** README limitation. The demo stops the thermal fault before day 5.
+- (§4.4, §4.7, §9.3, §11, P9)

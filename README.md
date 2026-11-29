@@ -50,7 +50,7 @@ All of them live in [`config/tx-01.json`](config/tx-01.json) with their tag.
 
 ### Run (dev)
 
-Requires Node 22. **Node 22 is the tested version** (CI and the Docker image run 22; the author's laptop runs 24, where the suite also passes).
+Requires Node 22 and npm. **Node 22 is the tested version** (CI and the Docker image run 22; the author's laptop runs 24, where the suite also passes). The Docker route needs Docker with Compose v2. A fresh-clone run of this README (install, dev, test, typecheck, lint, build, Docker build/run + smoke) passed on 29 Nov on Node 24; `docker compose up` itself was not re-run then.
 
 ```powershell
 npm install
@@ -361,6 +361,7 @@ Headline tests:
 - **Seeded alarms are acked by the seed, and labelled as such.** Alarms that returned to normal during the seed are acked by actor `seed`, never `operator`. An alarm still active at t0 stays unacknowledged.
 - **Sensor-rule delays depend on speed.** They count samples: 3 samples = 3 s at ×1, 3 min at ×60. The stuck detector can't fire at ×1, because load never moves 0.1 pu in 30 s.
 - **The healthy HI depends on boot time.** It is 93–96, depending on how much of the last 7 days was above 1.0 pu. The boot value 95.8 assumes none was.
+- **The HI can flicker when C₂H₂ sits right at 3 ppm.** The DGA factor scores 0 (and the HI is capped at 30) when C₂H₂ > 3 ppm _and_ its 24 h slope is rising. The slope half has a margin (> 0.25 ppm/day), but the level half compares each noisy sample against 3 ppm with no hysteresis. When the true value sits at about 3 ppm (analyser σ ≈ 0.05 ppm), the score flips 0 ↔ 1 between hourly samples, and the HI switches 30 ↔ 72.2. Seen on day 5 of a 20 ppm/day THERMAL_FAULT in a dry run. The `DGA.C2H2` alarm itself doesn't chatter (6-sample off-delay). Not fixed.
 - **Several values can't be traced to the standards themselves.** The DGA status logic, HI weights and bands are proxies or design choices, not utility-calibrated (see the research note's "What I could not verify").
 
 ## What production would change

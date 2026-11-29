@@ -103,6 +103,7 @@ When a mutation survived, the test was strengthened, never the other way round.
 - **`npm ci` built better-sqlite3 from source** despite its prebuilds (P8). Fixed with `--ignore-scripts` plus an in-memory smoke step.
 - **A flag rule that could never fire (P3).** `COMMS.STALE` was written `op: gt`, so 1 > 1 never fired. Caught by the test `COMMS.STALE.edge-1 (flag, null delays)`.
 - **Spike detection would have accepted a held step (P3).** `dt` was measured from the reference sample, not the previous one.
+- **HI flicker at the C₂H₂ L4 edge (P9 dry run).** Near day 5 of a thermal fault, the HI switched 30 ↔ 72.2 between samples. The 28 Nov fix put a margin on the "rising" slope, but the "> 3 ppm" level test still has no hysteresis. Found by the AI's dry run, not by a test. Documented as a limitation, not fixed.
 - **Mutations that survived the first run and forced stronger tests:**
   - the 24 h deque expiry (`<=` → `<`), P3
   - "409 rolls back", P7

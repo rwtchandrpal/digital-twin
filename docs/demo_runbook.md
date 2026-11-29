@@ -148,12 +148,10 @@ At ×3600 a 20-min outage never goes stale: the stale threshold is 4 sim-h there
   | ~40 s | 1.65     | `DGA.STATUS` → alarm (Status 3)                                                           |
   | ~93 s | **3.86** | **T3**. Principal finding **DGA.T3**                                                      |
   - The trajectory polyline moves T1 → T2 → T3 (P4 test: noise-free T1 0.542 → T2 1.417 → T3 3.792 d).
-  - **HI goes to Good, not Poor.**
-    - Dry run: 80.6 (T1) → 73.6 at Status 3 → **72.2 Good** at T3 + Status 3 (DGA score 1).
-    - The plan's script and §5 say "Very Good → Poor". With these weights, Status 3 + T3 alone gives 72.2, so **don't say "Poor"**.
-  - **Avoid day 5.** C₂H₂ crosses 3 ppm near day 5. `DGA.C2H2` raises and the HI flickers between 30 and 72.2. Stop before ~110 s wall.
+  - **The HI ends at 72.2 Good.** Dry run: 80.6 (T1) → 73.6 at Status 3 → **72.2 Good** at T3 + Status 3 (DGA score 1). Say "72.2 Good" on camera. (The plan's script and §5 named a lower band; these weights give 72.2.)
+  - **Avoid day 5.** C₂H₂ reaches about 3 ppm near day 5. `DGA.C2H2` raises, and the HI flickers between 30 and 72.2: the "C₂H₂ > L4" test has no hysteresis (README limitations). Stop before ~110 s wall.
 
-- **Talk track:** "Now a developing thermal fault at one simulated hour per second. Detection comes first: the 24-hour gas slopes cross their limits. Only then does the Duval triangle open, on the gas increase since onset, and it walks T1, T2, T3: a hotter and hotter fault. The health index drops with the finding and its codes."
+- **Talk track:** "Now a developing thermal fault at one simulated hour per second. Detection comes first: the 24-hour gas slopes cross their limits. Only then does the Duval triangle open, on the gas increase since onset, and it walks T1, T2, T3: a hotter and hotter fault. The health index drops to 72.2, Good, with T3 as the principal finding and its codes."
 
 ## Take 3 (fresh boot): Segment 4, Arcing (≈ 25 s, ×600)
 
