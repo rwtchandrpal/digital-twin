@@ -1,0 +1,12 @@
+# `docker compose up --build` → http://localhost:3000 (UI, REST and SSE on one origin).
+services:
+  twin:
+    build: .
+    image: tx-01-twin
+    ports:
+      - '3000:3000'
+    environment:
+      SEED: '42'
+      DEFAULT_SPEED: '60'
+      LOG_LEVEL: info
+    stop_grace_period: 10s

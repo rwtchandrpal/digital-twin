@@ -1,0 +1,63 @@
+# CI (architecture §10; DECISIONS 29 Nov P8): npm ci → lint → typecheck → test → build, plus a
+# Docker build + boot smoke. Wall-time perf tests are not run here (`npm run test:perf`, P8 f).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: lint · typecheck · test · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # --ignore-scripts: better-sqlite3 ships prebuilds; npm ci would otherwise compile it (P8 e).
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: better-sqlite3 smoke (in-memory DB)
+        run: >-
+          node -e "const D=require('better-sqlite3');const v=new D(':memory:').prepare('select sqlite_version() v').get().v;console.log('better-sqlite3 ok, sqlite',v)"
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: docker build + boot smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: docker build (no push)
+        run: docker build -t tx-01-twin:ci .
+      - name: boot + route / SSE smoke
+        run: |
+          docker run -d --name twin -p 3000:3000 tx-01-twin:ci
+          node tools/p8/twin-check.mjs wait http://localhost:3000 300
+          node tools/p8/twin-check.mjs smoke http://localhost:3000
+      - name: graceful stop (SIGTERM → exit 0)
+        run: |
+          docker stop -t 10 twin
+          code=$(docker inspect -f '{{.State.ExitCode}}' twin)
+          echo "exit code $code"
+          test "$code" = 0
+      - name: container logs
+        if: always()
+        run: docker logs twin 2>&1 | tail -20 || true

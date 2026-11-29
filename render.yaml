@@ -1,0 +1,23 @@
+# Render Blueprint (architecture §10, D15; DECISIONS 29 Nov P8).
+# One free web service from the Dockerfile. PORT is injected by Render, so it is not set here.
+# The disk is ephemeral: every boot re-seeds deterministically; acks and scenarios are lost (§3.2).
+services:
+  - type: web
+    name: tx-01-twin
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/healthz
+    envVars:
+      - key: SEED
+        value: '42'
+      - key: DEFAULT_SPEED
+        value: '60'
+      - key: LOG_LEVEL
+        value: info
+      - key: DB_PATH
+        value: /app/data/twin.db

@@ -1,0 +1,27 @@
+# Keep the build context to what the Dockerfile copies (DECISIONS 29 Nov, P8).
+# Host node_modules hold Windows binaries: never send them.
+**/node_modules
+**/dist
+**/coverage
+**/.vite
+**/*.tsbuildinfo
+data/
+apps/server/data/
+*.db
+*.db-wal
+*.db-shm
+.git
+.github
+.claude
+.env
+.env.*
+.vscode
+.idea
+*.swp
+*~
+.DS_Store
+Thumbs.db
+npm-debug.log*
+# Compiled test JS (P8 e)
+packages/*/test/**/*.js
+apps/*/test/**/*.js
