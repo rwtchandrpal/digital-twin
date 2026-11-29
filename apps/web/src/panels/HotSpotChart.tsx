@@ -36,6 +36,12 @@ import { PanelTitle } from '../components/common.js';
 
 const CHANNELS = ['hotspot_fo_c', 'hotspot_model_c', 'load_pu', 'residual_k'];
 const BAND_MIN_BUCKET_MS = 60_000;
+const LOAD_LABEL = 'Load (pu · right)';
+// Legend icons drawn to match each series (HMI Pass 3), replacing the default circle-on-line.
+const ICON_SOLID = 'path://M0,0 L18,0 L18,2.5 L0,2.5 Z';
+const ICON_DASHED =
+  'path://M0,0 L5,0 L5,2 L0,2 Z M7,0 L12,0 L12,2 L7,2 Z M14,0 L19,0 L19,2 L14,2 Z';
+const ICON_SWATCH = 'path://M0,0 L18,0 L18,7 L0,7 Z';
 
 function toPoints(t: TelemetryJson): RingPoint[] {
   return t.points.map((p) => {
@@ -275,12 +281,15 @@ export function HotSpotChart() {
         },
       );
     }
+    // HMI Pass 3: told apart by weight, dash and a non-status hue (never green/amber/red).
+    const model = cssVar('--trend-model');
+    const loadC = cssVar('--line-secondary');
     series.push(
       {
         name: 'Measured (FO)',
         type: 'line',
         symbol: 'none',
-        lineStyle: { color: tp, width: 1.5 },
+        lineStyle: { color: tp, width: 2 },
         itemStyle: { color: tp },
         data: xy((p) => p.hsFo),
         markLine: {
@@ -293,17 +302,18 @@ export function HotSpotChart() {
         name: 'IEC 60076-7 model',
         type: 'line',
         symbol: 'none',
-        lineStyle: { color: tm, width: 1.5, type: 'dashed' },
-        itemStyle: { color: tm },
+        lineStyle: { color: model, width: 1.75, type: [5, 4] },
+        itemStyle: { color: model },
         data: xy((p) => p.hsModel),
       },
       {
-        name: 'Load',
+        name: LOAD_LABEL,
         type: 'line',
         yAxisIndex: 1,
         symbol: 'none',
-        lineStyle: { color: tm, width: 1, opacity: 0.6 },
-        itemStyle: { color: tm },
+        lineStyle: { color: loadC, width: 1.25 },
+        itemStyle: { color: loadC },
+        areaStyle: { color: loadC, opacity: 0.1 },
         data: xy((p) => p.load),
       },
     );
@@ -316,13 +326,29 @@ export function HotSpotChart() {
       legend: {
         top: 2,
         left: 'center',
-        itemWidth: 16,
-        itemGap: 10,
+        // Path icons keep their aspect (symbolKeepAspect) inside the 19×14 slot: thin lines,
+        // not stretched blocks. Each icon mirrors its series' stroke.
+        itemWidth: 19,
+        itemHeight: 14,
+        symbolKeepAspect: true,
+        itemGap: 12,
         textStyle: { color: tm, fontSize: 11 },
         data: [
-          'Measured (FO)',
-          'IEC 60076-7 model',
-          'Load',
+          {
+            name: 'Measured (FO)',
+            icon: ICON_SOLID,
+            itemStyle: { color: tp, borderWidth: 0 },
+          },
+          {
+            name: 'IEC 60076-7 model',
+            icon: ICON_DASHED,
+            itemStyle: { color: model, borderWidth: 0 },
+          },
+          {
+            name: LOAD_LABEL,
+            icon: ICON_SWATCH,
+            itemStyle: { color: loadC, opacity: 0.45, borderWidth: 0 },
+          },
           ...(residualActive ? ['Residual r'] : []),
         ],
       },

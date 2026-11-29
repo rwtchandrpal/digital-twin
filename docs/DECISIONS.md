@@ -659,3 +659,13 @@ All are **user decisions**. Frontend and this file only.
 - **Mode clarity (§9.5 revised).** With `COMMS.STALE.*` active on a connected stream the pill reads "LIVE · FIELD DATA STALE" (slate). Precedence: RECONNECTING > PLAYBACK > FIELD DATA STALE > LIVE. In playback the top-bar clock shows "VIEWING <ts> SIM" on the playback tint and the speed / pause buttons are disabled (they drive the live clock). The scrubber is docked `position: sticky; bottom: 0` below the page (white, 1 px `#CBD5E1` top border), not inside Band 3 (**deviation from the §9.4 diagram**); markers 6×20 px (were 4×16).
 - **Fixes found in browser verification.** (1) Band 2 chart boxes get `contain: size`. ECharts writes a fixed px height on its inner div, so a transient during a fault could grow Band 2 (415 → 455 px) with no way back, pushing Band 3 down. (2) `DGA.STATUS` text already states "3 status", so the value is no longer appended a second time (`hasValue` treats `status` as a unit).
 - (§9.4, §9.5, HMI Pass 2)
+
+## 29 Nov 2026: HMI Pass 3 (user decision: hot-spot chart series)
+
+A **user decision**, made before the demo recording. Frontend and this file only.
+
+- **Hot-spot series (§9.5 revised).** Measured FO solid `--text-primary` at **2 px** (was 1.5). IEC model dashed `[5, 4]` at 1.75 px in a new non-status token `--trend-model` `#0284C7` (was `--text-muted`). Load solid 1.25 px `--line-secondary` `#94A3B8` with a 10 % area, labelled `Load (pu · right)`. Legend icons are `path://` shapes that match each stroke (solid bar, three dashes, shaded swatch) instead of the default circle-on-line.
+  - **Why:** all three curves and their legend icons looked alike, and measured and model often track within 1–2 °C.
+  - **Rejected:** separating them by status hues (ISA-101: no green, amber or red on trends).
+  - **Note:** `#0284C7` is a blue, like `--action` `#2563EB`, but it is used only on a canvas trend line, never on a control.
+- (§9.2, §9.5, HMI Pass 3)

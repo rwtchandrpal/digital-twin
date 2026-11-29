@@ -25,6 +25,8 @@
   --bar-fill: #475569; --bar-track: #E2E8F0;
   /* schematic: secondary detail lines (coil turns, core, oil level); primary outlines use --offline */
   --line-secondary: #94A3B8;
+  /* trend: IEC model series on the hot-spot chart (non-status steel blue, HMI Pass 3) */
+  --trend-model: #0284C7;
   /* spacing & shape */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
   --radius: 4px; --shadow: none;
