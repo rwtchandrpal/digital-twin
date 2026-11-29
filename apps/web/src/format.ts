@@ -4,6 +4,7 @@
  * digit-width in tabular fonts). SIM timestamps use an explicit IANA zone from config
  * (`assumptions.site.timeZone`), never the browser's zone.
  */
+import { HI_DECIMALS } from '@twin/domain';
 
 export const NBSP = ' ';
 /** U+2012 FIGURE DASH: the width of a digit in tabular-nums fonts. */
@@ -52,7 +53,8 @@ export const fmtYears = make(1, 'y', 2);
 export const fmtRatio = make(2, '×', 1);
 export const fmtPpmPerDay = make(1, 'ppm/d', 1);
 export const fmtDp = make(0, '', 3);
-export const fmtHi = make(0, '', 2);
+/** HI at the precision it is banded at, so the number shown and the band agree (P9 e). */
+export const fmtHi = make(HI_DECIMALS, '', 2);
 
 const fmtPpm0 = make(0, 'ppm', 2);
 const fmtPpm1 = make(1, 'ppm', 1);

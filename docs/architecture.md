@@ -831,7 +831,7 @@ body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-se
 | PD | `0 pC`, `0.0 pps` |
 | Ageing | `V 0.00×` |
 | Loss of life | `0.0 %` |
-| HI | `0` |
+| HI | `0.0` [revised 29 Nov, P9 e: the precision the HI is banded at, so the number shown and the band agree; see DECISIONS.md] |
 
 Timestamps are `YYYY-MM-DD HH:mm:ss` IST with a `SIM` label [revised 28 Nov: formatted in the explicit IANA zone `assumptions.site.timeZone` = `Asia/Kolkata`, never the browser's zone; a config test checks it agrees with `utcOffsetMin`]. Every threshold line in a chart is labelled with value and source, e.g. `120 °C · IEC 60076-7`.
 

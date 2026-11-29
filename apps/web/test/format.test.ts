@@ -4,7 +4,11 @@
  *
  * Expected values:
  *  - Temperatures 0.0 °C; load 0.00 pu · 0.0 MVA · 0 A; gases 0 ppm (C₂H₂ 0.0 ppm); PD 0 pC,
- *    0.0 pps; ageing V 0.00×; loss of life 0.0 %; HI 0 (§9.3 table).
+ *    0.0 pps; ageing V 0.00×; loss of life 0.0 %; HI 0.0 (§9.3 [revised 29 Nov, P9 e]: the
+ *    precision the HI is banded at, hi.ts HI_DECIMALS).
+ *  - HI number vs band (DECISIONS 29 Nov, P9 e; bands upper-inclusive, DECISIONS 28 Nov):
+ *    85.4 → "85.4" Very Good, 85 → "85.0" Good; 30.4 → "30.4" Poor, 30 (cap) → "30.0" Very Poor.
+ *    With 0 decimals 85.4 showed "85" Very Good and 30.4 showed "30" Poor.
  *  - LV current at nominal 33 kV: I = S / (√3 · U) = 92.0e6 / (√3 · 33e3) = 1,609.6 A → "1,610 A"
  *    (§9.7: current at nominal voltage).
  *  - 2026-11-28T12:00:00Z in Asia/Kolkata (UTC+05:30) → "2026-11-28 17:30:00"; in UTC →
@@ -13,6 +17,7 @@
  *  - null / NaN → a placeholder of the same character count as a typical value.
  */
 import { describe, expect, it } from 'vitest';
+import { hiBand, presentHi } from '@twin/domain';
 import {
   fmtAmps,
   fmtDurationMin,
@@ -31,6 +36,7 @@ import {
   lvCurrentA,
   NBSP,
 } from '../src/format.js';
+import { config } from './support.js';
 
 const IST = 'Asia/Kolkata';
 
@@ -58,10 +64,32 @@ describe('fixed precision per quantity (§9.3)', () => {
     expect(fmtPc(20.4)).toBe(`20${NBSP}pC`);
     expect(fmtPps(5.06)).toBe(`5.1${NBSP}pps`);
   });
-  it('ageing V 0.00×, loss of life 0.0 %, HI 0', () => {
+  it('ageing V 0.00×, loss of life 0.0 %, HI 0.0', () => {
     expect(fmtV(12.699)).toBe(`V${NBSP}12.70×`);
     expect(fmtPct(28.44)).toBe(`28.4${NBSP}%`);
-    expect(fmtHi(95.8)).toBe('96');
+    expect(fmtHi(95.8)).toBe('95.8');
+  });
+});
+
+describe('HI number shown and band agree (P9 e)', () => {
+  const cfg = config();
+  it('85.4 Very Good vs 85.0 Good', () => {
+    expect(fmtHi(85.4)).toBe('85.4');
+    expect(hiBand(85.4, cfg)).toBe('Very Good');
+    expect(fmtHi(85)).toBe('85.0');
+    expect(hiBand(85, cfg)).toBe('Good');
+  });
+  it('30.4 Poor vs the capped 30.0 Very Poor', () => {
+    expect(fmtHi(30.4)).toBe('30.4');
+    expect(hiBand(30.4, cfg)).toBe('Poor');
+    expect(fmtHi(30)).toBe('30.0');
+    expect(hiBand(30, cfg)).toBe('Very Poor');
+  });
+  it('the displayed string, read back, gives the same band', () => {
+    for (let raw = 0; raw <= 100; raw += 0.01) {
+      const { hi, band } = presentHi(raw, cfg);
+      expect(hiBand(Number(fmtHi(hi)), cfg)).toBe(band);
+    }
   });
 });
 
@@ -72,7 +100,7 @@ describe('null / stale placeholders keep the width', () => {
       [fmtPu, fmtPu(0.92)],
       [fmtMva, fmtMva(92)],
       [fmtPct, fmtPct(28.4)],
-      [fmtHi, fmtHi(96)],
+      [fmtHi, fmtHi(95.8)],
     ] as const) {
       const p = f(null);
       expect(p).toHaveLength(typical.length);

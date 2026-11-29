@@ -29,8 +29,11 @@ const MS_PER_SEC = 1000;
 const MS_PER_MIN = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
-/** HI is displayed (and banded) at 1 decimal (DECISIONS 28 Nov "Rounding before banding"). */
-const HI_DECIMALS = 1;
+/**
+ * HI is displayed and banded at 1 decimal (DECISIONS 28 Nov "Rounding before banding"). Exported so
+ * the web formatter uses the same precision (DECISIONS 29 Nov, P9 e).
+ */
+export const HI_DECIMALS = 1;
 const MAX_SCORE = 4;
 /** Deque/bucket arrays are compacted once this many expired entries pile up (housekeeping only). */
 const COMPACT_AFTER = 1024;
