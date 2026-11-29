@@ -1,22 +1,48 @@
-# AI Note — TX-01 Transformer Digital Twin
+# AI Note: TX-01 Transformer Digital Twin
+
+The brief asks three things: which parts AI produced, how I checked them, and one place where I overruled it.
+
+## Which parts AI produced
+
+An AI coding assistant (Claude, in Claude Code) worked with me through the whole build. I set the scope, the architecture's numbers and the phase plan. I also made every decision logged as a "user decision" in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+| Part | Produced by AI | My part |
+|---|---|---|
+| Design (`docs/architecture.md`) | Drafted from my research and Q&A, including the parameter tables and the recomputed [✓ calc] values | Asset choice, scope, the tiered seed (my proposal), SSE over WebSocket, Express over Fastify, every revision decision |
+| Domain (`packages/domain`) | Implementation of thermal, ageing, forecast, DGA, Duval, PD, quality, alarms, HI | Tests reviewed (or written) from architecture values before implementation; the spec gaps decided (P2/P3) |
+| Server, simulator, web | Implementation and most tests | Every P4–P8 finding decided (DECISIONS lists them as user decisions) |
+| Docs | Drafts of DECISIONS entries, README, this note, the research note and the demo runbook | Review, the (confirm) answers below, the final wording |
+
+## How I verified AI output
+
+**Tests came first.** Expected values were copied from the architecture tables marked [✓ calc], which were recomputed by script at design time. They were written as tests before the implementation, and the AI had to pass them, not define them.
+
+**No widened tolerances.** When an implementation couldn't hit a value, the rule was to stop and show the numbers, never to widen a tolerance. That happened once in a way that mattered. On 28 Nov, five §4.1 thermal values turned out to be wrong in the spec: the overload crossing times, the healthy-residual bound, the fan-failure steady state, the normal-day peak and the step-size bound. They were corrected only after two independent implementations agreed: the TypeScript model, and the pure-stdlib Python `tools/verify_thermal.py`.
+
+**Mutation checks in every phase.** I changed one constant or operator by hand and required at least one test to fail:
+- P3: 18 mutations
+- P4: 20 mutations
+- P6 web: 4 mutations
+- P7: 23 mutations
+
+When a mutation survived, the test was strengthened, never the other way round.
+
+**Seed sweeps instead of one lucky seed.** The 100-seed normal-run sweep caught a cold-start false alarm that seed 42 passed.
+
+**Labels for the manual UI checks:**
+- **scripted**: driven against a running server through its API or SSE, with no browser
+- **AI-checked in the browser**: the assistant drove a real browser
+- **seen in the demo**: visible in the recorded video
+- **hand-checked**: I did it myself
 
 ## Log
 
-| Date / phase      | What AI produced                                   | How I verified it                                                                           | Outcome                                                                         |
-| ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Date / phase | What AI produced | How I verified it | Outcome |
+| --- | --- | --- | --- |
 | 27 Nov / design   | Thermal parameter table, initial fan-failure model | Re-simulated: the first model scaled the winding gradient too → +24 K in 15 min, unphysical | **Overruled**: oil-side-only cooling loss; residual now 7 K @15 min, ~41 K @4 h |
 | 27 Nov / research | "Ageing ≈ 10× at 120 °C" in notes                  | Computed 2^((120−98)/6) = 12.7                                                              | **Overruled**                                                                   |
 | 27 Nov / design   | AI recommended Fastify                             | —                                                                                           | **I overruled AI**: Express, for familiarity                                    |
 | 27 Nov / design   | Palette usage                                      | WCAG ratios computed (#D97706 on white = 3.19)                                              | Adjusted: tinted text pairs for status text                                     |
-
-<!--
-  DRAFT rows below (P1–P4), written by the AI from DECISIONS.md and the git log.
-  Anything marked "(confirm)" is not verifiable from the repo: replace it with what you actually checked,
-  or delete it. Remove this comment when the rows are final.
--->
-
-| Date / phase       | What AI produced                                                                                                                                                                                                                                                                                                                                                                                                  | How I verified it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Outcome                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 28 Nov / P1        | `thermal.ts` (two-stage IEC 60076-7 model, steady-state init, Euler step with the one `dtSec → dtMin` conversion, `ThermalModel` with stage switch and NaN guard), `ageing.ts` (V, L, LoL %, RUL, DP), `forecast.ts` (time-to-limit, bisection derate)                                                                                                                                                            | Tests from the §4.1/§4.2/§4.3 [✓ calc] tables; step-size invariance (1 s vs 60 s, plus an envelope property test); independent pure-Python re-implementation `tools/verify_thermal.py` (confirm: who wrote it and when); mutation check on τw and the 6 K constant (confirm)                                                                                                                                                                                                                                          | Implementation kept. **Five spec values corrected, not tolerances widened** (DECISIONS 28 Nov): overload crossings 12/19/30/146 min, healthy residual ≤ 3.5 K, plant steady 127.0 °C vs twin 124.6 °C, normal-day peak 93.4 °C with the fan controller, envelope bound 0.5 K (confirm which discrepancy you spotted first)                                                                                                                                                                                                                                                                                                                                                                                              |
 | 28 Nov / P2        | `dga.ts` (bands, 24 h OLS slope, rising-only exceedance, C₂H₂ rule, status, baseline median, episode open/close, CO₂/CO), `duval.ts` (Triangle 1 classifier, `DUVAL_ZONES`, gate, incremental point), `pd.ts` (learned baseline, ρ, PD_CONFIRMED_BY_H2)                                                                                                                                                           | One point per zone; 10k-point classifier = polygon property; exact-edge table; 1,000-seed noise sweeps (0 false rate alarms at background and at the L3 edge); episode lifecycle tests (from the P2 commit message)                                                                                                                                                                                                                                                                                                   | Kept. Spec gaps decided and logged: L1 + rate → Status 2, gate on-delay 2 samples, noise read as ±2σ, 48 h episode close, THERMAL_FAULT stage timing 1 / 0.75 d and severity 15–20 ppm/day after simulating that equal thirds never reach T3 (confirm which were AI proposals and which yours)                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 28 Nov / P3        | `quality.ts` (spike, stuck, stale), `alarms.ts` (rule expansion, ISA-18.2 state machine, ladders, deadbands, sim-time delays, gap reset, ids, explanations with DERATE / FANS_FORCE_ON), `codes.ts` (reason-code catalogue), `hi.ts` (scores, cap, round-then-band, principal finding, 24 h max deque, 7-day bucketed counter); a THERMAL_FAULT alarm-budget sweep                                                | AI listed 17 spec ambiguities with defaults; I answered them before any code. Tests written first from §4.6–§4.8 and reviewed before implementation (358 domain tests + the P4 budget test on the real engine). Mutation check: 18 mutations, all killed; the deque-expiry mutation survived the first run, so I added a memory test that pins expiry at exactly 24 h                                                                                                                                                 | **I changed four AI defaults**: gaps longer than the stale threshold reset the alarm timers; C₂H₂ "rising" = slope > 0.25 ppm/day, not > 0 (σ_slope ≈ 0.035, 1,000-seed sweep: 0 flips); a never-known HI factor is excluded, not scored 4; band taken from the rounded HI. Accepted with evidence: warning at Status 2 + off-delay 6 (flicker 71 → 2 / 200 seeds). Tests caught two AI slips: a flag rule with `op: gt` could never fire (COMMS.STALE), and spike `dt` measured from the reference would have accepted a held step                                                                                                                                                                                     |
@@ -27,10 +53,55 @@
 | 28 Nov / P7 web    | Pure modules `alarmTable.ts` (sort, recommendation action), `banner.ts` (per-transition counter), reducer ack/playback actions, `markers.ts`, `pacer.ts` (debounce, latest-wins, 1 h/s play), `scrubber.ts` (presets, keys, site-zone Go-to), `view.ts` (live vs playback per panel), `scenarioCards.ts`, `keymap.ts`; UI: alarm table, playback banner + scrubber, simulator drawer, panels on one view selector | Tests first (54 new web tests, 108 total). Mutation check: 23 mutations, all killed after one fix ("409 rolls back" survived at first; the test now asserts no rollback before the refetch). Scripted against a running server: ack 200 → ACTIVE_ACK, unack 2 → 1, `/events` operator row, retry 409; chaos 2 min at ×60 → dup +1, reorder +3, late +1, 0 duplicate ts, 0 alarms; OVERLOAD during playback → counter 9 for 10 events (the RTN not counted), playback view unchanged. Browser checks pending (confirm) | Kept, pending the manual checks. AI flagged a pre-P7 spec/code conflict instead of fixing it: sensor rule id `SENSOR.hotspot_fo` vs `SENSOR.hotspot_fo_c` in §9.5 and the web (DECISIONS 28 Nov)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 28 Nov / P7 fix    | `apps/web/src/ruleIds.ts` (one module for every rule id the web maps); `schematic.ts`, `KpiTiles.tsx`, `HotSpotChart.tsx`, `PdPanel.tsx`, the SENSOR_STUCK hint and two fixtures switched from `SENSOR.hotspot_fo_c` to `SENSOR.hotspot_fo`; §9.5 revised | Guard test first: `apps/web/test/ruleIds.test.ts` (every mapped id in the config rule catalogue); red with 3 failures on the old code, green after. End to end at ×60: SENSOR_STUCK → `SENSOR.hotspot_fo` raised, FO probe slate, hot-spot tile shows the model value with `model`, HI RESTRICTED, no asset alarm | Kept. **My decision:** option (a), rule id over channel name; (b) rejected (renames rule ids across tests and seeded rows). The P6 "correction" to `_c` was wrong and is reversed (DECISIONS 28 Nov) |
 | 29 Nov / P8        | Audit (11 findings, a–k); `@twin/source` export condition + compiled `dist` for domain/server; `boot.ts` (`SEED`/`DEFAULT_SPEED` zod overrides, `ensureDbDir`); `/api` JSON 404 + tightened SPA regex; `test:perf` split with a 30 s harness timeout; three-stage `Dockerfile`, `.dockerignore`, `render.yaml`, `docker-compose.yml`, CI workflow (checks + Docker build/boot/smoke); `tools/p8/twin-check.mjs` + `container-check.sh` | Clean `node:22-slim` run of the CI steps (domain 360, server 196, web 121 tests); `docker build` + container checks unconstrained and at `--cpus=0.1 --memory=512m`; CI run 46231512452 green; on Render: `smoke`, a 10-min stream hold (600 ticks, 40 heartbeats, no drop), strict ARCING on a fresh boot (`DGA.C2H2` 1.0 s after injection, IEEE C57.104-2019), `coldstart` 43.8 s, `sseidle` (an open stream alone does not keep it awake: cut at 15 min) | Kept, with user decisions on every finding (DECISIONS 29 Nov). **Caught:** `npm ci` builds better-sqlite3 from source despite its prebuilds (fixed with `--ignore-scripts` + smoke); the Windows `TZ` runs proved nothing (Node ignored `TZ`; re-run on Linux); the AI's first deployed ARCING check passed on a pre-existing alarm (made strict); V8 flags tried and dropped (no clear win) |
+| 29 Nov / P9 | Docs audit (17 findings a–q); a local dry run of every demo segment (seed 42) and `docs/demo_runbook.md`; README, this note, RESEARCH_NOTE; the `fmtHi` fix | Every figure in the docs traced to a test, a DECISIONS measurement or a [✓ calc] value; the dry run read alarm, DGA and HI events off the SSE stream; fix: tests first, mutation (back to 0 decimals) fails 4 tests | **Caught:** the HI display rounded to 0 decimals while the band uses 1, so the DECISIONS claim "the displayed number and the band never disagree" was false (85.4 showed "85 Very Good", 30.4 "30 Poor"). Fixed on my decision (`fix(web): HI display precision matches band`). The dry run also showed that the plan's video script was wrong in three places: healthy HI 93.1 (not 96), a thermal fault ends at HI 72.2 Good (not Poor), and arcing after a thermal fault shows DT, not D2 |
 
 ## The one place I overruled AI
 
-_Candidates (pick one for the interview, delete the others):_
+<!-- (confirm Q1) Keep A as the primary story if I spotted the +24 K myself. If the AI caught its own draft, make B primary and move A to the list below. Delete this comment when decided. -->
 
-1. **Fan-failure model (27 Nov, design).** The AI's first draft scaled the winding gradient with the cooling stage too. Re-simulating it gave a hot-spot jump of **+24 K within 15 min** of a fan failure, which is unphysical (the winding time constant is 7 min, but the internal oil flow is "ON" in both stages, so the gradient shouldn't change). Corrected to oil-side-only cooling loss: the residual now grows gradually to **7.1 K @ 15 min, 19.7 K @ 60 min, 40.6 K @ 240 min** [✓ calc], which is the slow, detectable signal `COOL.RESIDUAL` (> 7 K for 30 min) is built on. Evidence: P1 fan-failure residual test (7.1 / 19.7 K ± 0.3) and DECISIONS 27 Nov.
-2. **Never-known HI factor (28 Nov, P3).** The AI proposed scoring a factor with no data as 4. I rejected it, because that claims a healthy reading that doesn't exist. The factor is now excluded from both sums and sets `restricted`. Evidence: `hi.test.ts` "never-known factor…" (boot without PD → 106/112 = 94.6, restricted, "no data").
+### A. The fan-failure model (27 Nov, design)
+
+- **What the AI drafted.** The AI's first thermal draft scaled the **winding gradient** with the cooling stage, as well as the oil side. A fan failure then moved the hot spot by **+24 K within 15 min**. That is unphysical: the winding time constant is 7 min, but internal oil flow is "ON" in both stages, so a lost fan shouldn't change the winding gradient at all.
+  - Source of the +24 K: a design-time re-simulation, not in the test suite.
+- **What I chose.** Oil-side-only cooling loss. The oil equation uses the active stage (ONAN 60 MVA, τo 210 min; ONAF 100 MVA, τo 150 min). The winding gradient always uses K = S / 100 MVA.
+- **Result.** The residual (measured − model) now grows gradually: **7.1 K @ 15 min, 19.7 K @ 60 min, 40.6 K @ 240 min** at 85 MVA and 18 °C [✓ calc]. That slow signal is what `COOL.RESIDUAL` (> 7 K for 30 min) is built on, and the demo's "the twin inferred a fault no sensor reports" depends on it.
+- **Evidence:**
+  - `packages/domain/test/thermal.test.ts` › fan failure (7.1 / 19.7 / 40.6 K, ±0.3).
+  - DECISIONS 27 Nov "Two-stage thermal model".
+- **The fix held later.** In P4 the plant needed a degraded ONAF rating for `COOLING_DEGRADATION`. Changing `ratingMva.onaf` would have scaled K again and brought the rejected draft back. P4 mutation 13 ("degradation also changing K") is killed by the tests, and `OilStageParams.ratingMva` applies the rating to the oil side only.
+
+### B. Ageing over held gap substeps (28 Nov, P5)
+
+- **What the AI implemented.** When frames are missing, the twin integrates the gap in substeps that hold the previous inputs. The AI's first implementation aged the paper at the **model** hot spot on every held substep. On review I rejected that: it throws away a good fibre-optic measurement just because the *next* frame is late.
+- **What I chose.** Hold the last good FO hot spot. Use the model value only if that frame's FO quality was bad.
+- **Hand-derived check.** Take one frame after a 1 h gap with FO 98 → 98 °C:
+  - The first rule gives 0.152930 h of ageing (model θh 80.9 °C, V = 0.1386 on 59 of the 60 substeps).
+  - The hold rule gives exactly **1 h**.
+  - FO 98 → 104 °C gives 61/60 h. One Euler step over the gap would give 2 h.
+- **Evidence:**
+  - `apps/server/test/p5/gap.test.ts` and `apps/server/test/core/twinCore.test.ts`.
+  - Four mutations killed: dt in minutes or seconds, whole-gap dt, held source always model, held source always FO.
+  - DECISIONS 28 Nov P5 (e).
+
+### Other places I changed an AI default
+
+- **A never-known HI factor.** The AI proposed scoring it 4 (healthy). I rejected that: the factor is now excluded and sets `restricted`. Test: boot without PD → 94.6, restricted.
+- **C₂H₂ "rising".** Changed from slope > 0 to slope > 0.25 ppm/day. A 1,000-seed sweep with a flat 3.5 ppm gave 0 flips.
+- **Gap timer reset.** Gaps longer than the stale threshold now reset the alarm timers.
+- **HI banding.** The band is taken from the rounded HI.
+- **Express over Fastify** (27 Nov).
+- **"Ageing ≈ 10× at 120 °C"** in the research notes. Computed 2^((120 − 98)/6) = 12.7, and that value is tested.
+
+## AI mistakes that tests or checks caught
+
+- **ARCING smoke check (P8).** The AI's first deployed check "passed" in 0.2 s. It had matched a `DGA.C2H2` alarm already raised by a THERMAL_FAULT someone left running. The check now refuses to run while `DGA.C2H2` is open, and accepts only an alarm raised after the injection.
+- **HI display precision (P9).** The UI showed the HI at 0 decimals while the band uses 1, so "the displayed number and the band never disagree" was false. Fixed and tested.
+- **A wrong "correction" (P6 → P7).** In P6 the AI "corrected" the sensor rule id to `SENSOR.hotspot_fo_c`, the telemetry channel name. The engine raises `SENSOR.hotspot_fo`, so the FO probe never coloured. Reversed, and a guard test now checks every rule id the web maps against the config catalogue (it failed 3 tests on the old code).
+- **Windows `TZ` runs proved nothing (P8).** Node on Windows ignores `TZ`. The time-zone check was re-run on Linux.
+- **`npm ci` built better-sqlite3 from source** despite its prebuilds (P8). Fixed with `--ignore-scripts` plus an in-memory smoke step.
+- **A flag rule that could never fire (P3).** `COMMS.STALE` was written `op: gt`, so 1 > 1 never fired. Caught by the test `COMMS.STALE.edge-1 (flag, null delays)`.
+- **Spike detection would have accepted a held step (P3).** `dt` was measured from the reference sample, not the previous one.
+- **Mutations that survived the first run and forced stronger tests:**
+  - the 24 h deque expiry (`<=` → `<`), P3
+  - "409 rolls back", P7
+- **A cold-start false alarm (P4).** The 100-seed sweep caught `DGA.STATUS` at hour 6 on 3 of 100 seeds, from a 6-point OLS slope. I fixed it with `olsMinSamples` 6 → 12; a 1,000-seed cold-start sweep then gave 0 exceedances.

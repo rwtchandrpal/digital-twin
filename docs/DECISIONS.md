@@ -605,3 +605,26 @@ All are **user decisions** on the AI's P8 audit (findings a–k). Architecture �
 - **Seven working-copy CRLF files** (`apps/server/src/sim/*`, LF in git) were restored from the index; no content change.
 - **`process.exitCode` in `twin-check.mjs`:** `process.exit` with open undici sockets hit a libuv assertion on Node 24 / Windows.
 - (§10, P8)
+
+## 29 Nov 2026: P9 documentation decisions (user decisions on the P9 audit, findings a–q)
+
+All are **user decisions** on the AI's P9 docs audit.
+
+- **e) HI display precision fixed, not documented as a limitation.**
+  - **Found:** `fmtHi` showed 0 decimals while the band is taken from the HI rounded to 1 decimal (28 Nov "Rounding before banding"). So 85.4 read "85 Very Good" (an HI of 85.0 is Good) and 30.4 read "30 Poor" (the capped 30.0 is Very Poor). The 28 Nov claim "the displayed number and the band never disagree" was false in the UI.
+  - **Chosen:** `fmtHi` uses the domain's exported `HI_DECIMALS` (1), so display and band come from the same value. Commit `fix(web): HI display precision matches band`. Architecture §9.3 revised (HI `0.0`).
+  - **Tests:** `apps/web/test/format.test.ts` (85.4 / 85.0, 30.4 / 30.0, and a 0–100 sweep where the displayed string bands the same as `presentHi`). Mutation: back to 0 decimals → 4 failures.
+  - **Rejected:** a README limitation.
+- **b) Seed budget wording.** "Boot ≤ 200 ms" (27 Nov tiered-seed entry, architecture §11 D6, plan calendar) is superseded by the 28 Nov 1.5 s budget. The current measurements are the 29 Nov P8 (f) numbers: best warm 870.8 ms Windows / 1,123.4 ms Linux, Render `seedMs` 15,506–18,482. The dated entries stay as history; only §11 D6 is tagged.
+- **c) DGA noise wording.** Docs quote σ = 1.5 % with a 0.05 ppm C₂H₂ floor (the 28 Nov ±2σ reading). §4.4 tagged.
+- **d) HI band edges.** Docs quote the upper-inclusive bands (Very Poor ≤ 30 … Very Good > 85), not the §4.7 overlapping ranges.
+- **h) Verification labels.** Manual UI criteria are reported as "scripted", "seen in the demo", "AI-checked in the browser" or "hand-checked", never as plain "verified". The keyboard-only run is hand-checked by me. RECONNECTING → resync and badge contrast are AI-checked in the browser.
+- **j) Overrule story.** No test is added for the +24 K figure. It is cited as a design-time re-simulation, not in the test suite (`tools/verify_thermal.py` doesn't model the rejected draft). The primary story depends on who spotted it (AI_NOTE question 1).
+- **k) Sources.** The Emerson benchmarks PDF now redirects to a site search: cited with "link moved; not re-verified". arXiv 2509.15933 is cited only for the restated IEC ageing equation, and arXiv 2410.15533 as "event joining", not "idempotent sinks".
+- **l, m, n) Demo (from a local dry run, seed 42).**
+  - **Three takes, each on a fresh boot:** healthy + cooling + outage + playback; thermal fault; arcing.
+  - **Why separate takes:** after a thermal fault, `DGA.C2H2` is already active and Duval reads DT, so arcing loses its story.
+  - **Where to record:** locally with `docker compose up --build`, not on the shared Render instance.
+  - **Script values corrected from the dry run:** healthy HI 93.1 (not 96: the load factor scores 3 on that boot); a 20 ppm/day thermal fault ends at HI 72.2 Good (not Poor); the cooling derate figure follows live ambient (0.75 pu at 20.7 °C, 0.77 pu at 18 °C).
+  - `docs/demo_runbook.md`.
+- (§4.4, §9.3, §11, P9)

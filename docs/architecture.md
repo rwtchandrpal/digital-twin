@@ -285,7 +285,7 @@ DP_est = 1 / (1/1000 + k·L),  k = (1/200 − 1/1000)/180,000   [D] illustrative
 - `C_bg` (ppm): H₂ 30, CH₄ 20, C₂H₆ 25, C₂H₄ 10, C₂H₂ 0.3, CO 300, CO₂ 3000. `λ = 1/60 day⁻¹` (free-breathing loss) [D].
 - `f_g(θh)`: a small thermal term for CH₄/C₂H₆/C₂H₄/CO/CO₂, active when θh > 90 °C.
 - `F_g(t)`: the scenario fault generation (§5).
-- Measurement noise: ±3 % relative, plus a 0.1 ppm absolute floor for C₂H₂.
+- Measurement noise: ±3 % relative, plus a 0.1 ppm absolute floor for C₂H₂. [revised 28 Nov, see DECISIONS.md: read as ±2σ, so σ = 1.5 % of the value, C₂H₂ floor σ = 0.05 ppm (`sim.noise`)]
 
 **Detection — level bands** (score 4/3/2/1) [V] arXiv 2504.15310:
 
@@ -921,7 +921,7 @@ Grid: 12 columns, 16 px gutters, 24 px page padding. Band 1 = 3/5/4 columns, Ban
 | D3 | Language | TypeScript everywhere, **Express 5** | Fastify; Python/FastAPI; Go | Your fluency + one language. Express over Fastify: familiarity outweighs Fastify's speed at 1 Hz × 60 frames. Go matches RM's stack but costs learning time |
 | D4 | Real-time transport | **SSE** + REST commands | WebSocket; polling | One-way push. `Last-Event-ID` gives reconnect + replay for free. Plain HTTP. **Changed my mind:** the research doc's default was WebSocket. WS would win if the UI needed high-rate bidirectional messaging |
 | D5 | Storage | SQLite WAL, deterministic re-seed | Postgres/TimescaleDB; in-memory arrays | Zero ops, fast, survives free-host wipes by regenerating. Timescale is the documented production path (hypertables, continuous aggregates) |
-| D6 | History resolution | Tiered: 15-min rollups (avg/min/max) + 1-min last 24 h + 1-s last hour | Uniform 1-min raw for 30 d; sampled downsampling | Crisp charts at every zoom. Max preserved. Boot ≤ 200 ms |
+| D6 | History resolution | Tiered: 15-min rollups (avg/min/max) + 1-min last 24 h + 1-s last hour | Uniform 1-min raw for 30 d; sampled downsampling | Crisp charts at every zoom. Max preserved. Boot ≤ 200 ms [revised 28 Nov: seed budget 1.5 s; measured best warm 870.8 ms Windows / 1,123.4 ms Linux, see DECISIONS.md] |
 | D7 | Late/dup/out-of-order | Per-device seq + idempotent upsert + contiguous-release reorder buffer + late → history only | Process-time ordering; global watermark delay; reprocessing the model on late data | Correct history, zero added latency in the normal case, a live model that never rewinds. Rewinding the ODE was rejected: complexity + alarm flapping |
 | D8 | Time | Accelerated sim clock, physics ≤ 60 s | Wall-clock only | DGA faults develop over days. ×3600 shows them in minutes. Stale thresholds scaled accordingly (§4.6) |
 | D9 | Fault injection | Physics/sensor-layer changes | Writing fake output values | Keeps every signal mutually consistent. The twin must *infer* the fault |
