@@ -18,13 +18,54 @@ import {
   NBSP,
 } from '../format.js';
 import { kpiLoadState, regionStates, type RegionState } from '../schematic.js';
-import { RULE_PREFIX } from '../ruleIds.js';
+import { RULE, RULE_PREFIX } from '../ruleIds.js';
+import { BAR_SCALE, barFill, barPct, type Scale } from '../analog.js';
+import { thresholdStyles, type LineStyle } from '../thresholds.js';
 import { timeZoneOf, useTwin, useView } from '../store.js';
 import { SrcBadge, StaleNote, Tag } from '../components/common.js';
 
 function split(s: string): { v: string; u: string } {
   const i = s.indexOf(NBSP);
   return i < 0 ? { v: s, u: '' } : { v: s.slice(0, i), u: s.slice(i + 1) };
+}
+
+interface BarSpec {
+  value: number | null;
+  scale: Scale;
+  /** Limit ticks from the rule ladder (thresholds.ts); empty for an unruled quantity. */
+  lines: readonly LineStyle[];
+  label: string;
+}
+
+/** Slim analog range bar: neutral fill, coloured only while the rule has an ACTIVE instance. */
+function AnalogBar({ bar, stale }: { bar: BarSpec; stale: boolean }) {
+  const pct = barPct(bar.value, bar.scale);
+  const fill = stale ? '--offline' : barFill(bar.lines);
+  return (
+    <div
+      className="abar"
+      role="meter"
+      aria-label={`${bar.label}, scale ${bar.scale.min}–${bar.scale.max}`}
+      aria-valuemin={bar.scale.min}
+      aria-valuemax={bar.scale.max}
+      aria-valuenow={bar.value ?? undefined}
+    >
+      {pct !== null && (
+        <span className="fill" style={{ width: `${pct}%`, background: `var(${fill})` }} />
+      )}
+      {bar.lines.map((l) => {
+        const p = barPct(l.value, bar.scale);
+        return p === null ? null : (
+          <span
+            key={l.value}
+            className="tick"
+            title={l.label}
+            style={{ left: `${p}%`, background: l.active ? `var(${l.color})` : undefined }}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 function Tile({
@@ -34,6 +75,7 @@ function Tile({
   state,
   tags,
   stale,
+  bar,
 }: {
   label: string;
   value: string;
@@ -41,6 +83,7 @@ function Tile({
   state?: RegionState;
   tags?: ReactNode;
   stale: boolean;
+  bar?: BarSpec;
 }) {
   const { v, u } = split(value);
   return (
@@ -53,6 +96,7 @@ function Tile({
         {v}
         {u !== '' && <span className="unit">{NBSP + u}</span>}
       </div>
+      {bar !== undefined && <AnalogBar bar={bar} stale={stale} />}
       {sub !== undefined && <div className="kpi-sub num">{sub}</div>}
     </div>
   );
@@ -99,6 +143,10 @@ export function KpiTiles() {
   const ag = live.ageing;
   const rul = ag === null ? null : rulNominalYears(ag.lol_h, cfg.ageing);
   const hsState = rs.windings;
+  const linesOf = (id: string): LineStyle[] => {
+    const rule = asset.rules.find((r) => r.id === id);
+    return rule === undefined ? [] : thresholdStyles(rule, list);
+  };
 
   return (
     <section className="panel" aria-label="Key values">
@@ -108,6 +156,12 @@ export function KpiTiles() {
           value={fmtPu(loadPu)}
           state={kpiLoadState(list)}
           stale={stale}
+          bar={{
+            value: loadPu,
+            scale: BAR_SCALE.loadPu,
+            lines: linesOf(RULE.loadOver),
+            label: 'Load (pu)',
+          }}
           sub={
             <>
               {fmtMva(mva)} · {fmtLvCurrent(mva, lvKv)} @ {lvKv}
@@ -121,6 +175,12 @@ export function KpiTiles() {
           value={fmtTemp(hs)}
           state={hsState}
           stale={stale}
+          bar={{
+            value: hs,
+            scale: BAR_SCALE.hotspotC,
+            lines: linesOf(RULE.thermHs),
+            label: 'Hot spot (°C)',
+          }}
           tags={
             <>
               {foBad ? (
@@ -150,6 +210,12 @@ export function KpiTiles() {
           value={fmtPct(ag?.lolPct)}
           stale={stale}
           tags={<SrcBadge src={asset.sources['ageing.normalLifeH']} />}
+          bar={{
+            value: ag?.lolPct ?? null,
+            scale: BAR_SCALE.lifePct,
+            lines: [],
+            label: 'Insulation life consumed (%)',
+          }}
           sub={
             playback ? (
               <span className="caption">24 h equivalent: not available in playback</span>

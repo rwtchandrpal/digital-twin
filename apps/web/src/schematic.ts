@@ -56,6 +56,17 @@ export function regionStates(alarms: readonly AlarmLike[], gatedZone: string | n
   return out;
 }
 
+/** The non-NORMAL alarms that govern one region (schematic tooltip; same mapping as above). */
+export function alarmsForRegion<T extends AlarmLike>(
+  alarms: readonly T[],
+  region: Region,
+  gatedZone: string | null,
+): T[] {
+  return alarms.filter(
+    (al) => al.state !== 'NORMAL' && regionsOf(al.ruleId, gatedZone).includes(region),
+  );
+}
+
 export function kpiLoadState(alarms: readonly AlarmLike[]): RegionState {
   let s: RegionState = null;
   for (const al of alarms)

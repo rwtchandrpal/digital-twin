@@ -104,8 +104,15 @@ export function DuvalPanel() {
     <section className="panel" aria-labelledby="duval-title">
       <PanelTitle
         right={
-          evaluated && lastDga?.zone ? (
+          lastDga === null ? undefined : evaluated && lastDga.zone ? (
             <span className="tag chip">DGA.{lastDga.zone}</span>
+          ) : !evaluated ? (
+            // Gate status in the title row (HMI Pass 1: saves a banner line in Band 2).
+            <span className="tag" role="status">
+              {lastDga.status === 1 || lastDga.status === null
+                ? 'Not evaluated: DGA normal (Status 1)'
+                : `Not evaluated: gate closed (Status ${lastDga.status}, gas sum below the gate)`}
+            </span>
           ) : undefined
         }
       >
@@ -115,89 +122,101 @@ export function DuvalPanel() {
         <div className="skeleton-block" style={{ minHeight: 200 }} />
       ) : (
         <>
-          {!evaluated && (
-            <div className="banner-muted" role="status">
-              {lastDga.status === 1 || lastDga.status === null
-                ? 'Not evaluated: DGA normal (Status 1)'
-                : `Not evaluated: gate closed (Status ${lastDga.status}, gas sum below the gate)`}
-            </div>
-          )}
-          <svg viewBox={`0 0 ${SIZE.w} ${h}`} width="100%" role="img" aria-label="Duval triangle 1">
-            {zones.map((z, i) => (
-              <polygon
-                key={z}
-                points={zonePolygonSvg(DUVAL_ZONES[z], SIZE)}
-                fill={i % 2 === 0 ? 'var(--bg-subtle)' : 'var(--bg-surface)'}
-                stroke="var(--border-strong)"
-                strokeWidth="1"
-              />
-            ))}
-            {zones.map((z) => {
-              const c = centroid(z);
-              return (
-                <text
+          <div className="duval-plot">
+            <svg viewBox={`0 0 ${SIZE.w} ${h}`} role="img" aria-label="Duval triangle 1">
+              {zones.map((z, i) => (
+                <polygon
                   key={z}
-                  x={c.x}
-                  y={c.y + 3}
-                  fontSize={z === 'PD' ? 7 : 10}
-                  textAnchor="middle"
-                  fill="var(--text-muted)"
+                  points={zonePolygonSvg(DUVAL_ZONES[z], SIZE)}
+                  fill={i % 2 === 0 ? 'var(--bg-subtle)' : 'var(--bg-surface)'}
+                  stroke="var(--line-secondary)"
+                  strokeWidth="1"
+                />
+              ))}
+              {zones.map((z) => {
+                const c = centroid(z);
+                return (
+                  <text
+                    key={z}
+                    x={c.x}
+                    y={c.y + 4}
+                    fontSize={z === 'PD' ? 7 : 13}
+                    textAnchor="middle"
+                    fill="var(--text-muted)"
+                    className="halo"
+                  >
+                    {z === 'PD' ? '' : z}
+                  </text>
+                );
+              })}
+              <text
+                x={SIZE.w / 2}
+                y={SIZE.pad - 3}
+                fontSize="12"
+                textAnchor="middle"
+                fill="var(--text-muted)"
+                className="halo"
+              >
+                CH₄
+              </text>
+              <text
+                x={SIZE.pad - 4}
+                y={h - 2}
+                fontSize="12"
+                fill="var(--text-muted)"
+                className="halo"
+              >
+                C₂H₂
+              </text>
+              <text
+                x={SIZE.w - SIZE.pad - 20}
+                y={h - 2}
+                fontSize="12"
+                fill="var(--text-muted)"
+                className="halo"
+              >
+                C₂H₄
+              </text>
+              {pts.length > 1 && (
+                <polyline
+                  points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
+                  fill="none"
+                  stroke="var(--text-muted)"
+                  strokeWidth="1.5"
+                />
+              )}
+              {cumXY !== null && (
+                <circle
+                  cx={cumXY.x}
+                  cy={cumXY.y}
+                  r="5"
+                  fill="none"
+                  stroke="var(--text-secondary)"
+                  strokeWidth="1.5"
                 >
-                  {z === 'PD' ? '' : z}
-                </text>
-              );
-            })}
-            <text
-              x={SIZE.w / 2}
-              y={SIZE.pad - 3}
-              fontSize="9"
-              textAnchor="middle"
-              fill="var(--text-muted)"
-            >
-              CH₄
-            </text>
-            <text x={SIZE.pad - 4} y={h - 2} fontSize="9" fill="var(--text-muted)">
-              C₂H₂
-            </text>
-            <text x={SIZE.w - SIZE.pad - 16} y={h - 2} fontSize="9" fill="var(--text-muted)">
-              C₂H₄
-            </text>
-            {pts.length > 1 && (
-              <polyline
-                points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
-                fill="none"
-                stroke="var(--text-muted)"
-                strokeWidth="1.5"
-              />
-            )}
-            {cumXY !== null && (
-              <circle
-                cx={cumXY.x}
-                cy={cumXY.y}
-                r="5"
-                fill="none"
-                stroke="var(--text-secondary)"
-                strokeWidth="1.5"
-              >
-                <title>Cumulative point (all gas)</title>
-              </circle>
-            )}
-            {latestXY !== undefined && latest !== undefined && (
-              <circle
-                cx={latestXY.x}
-                cy={latestXY.y}
-                r="5"
-                fill={statusColor(latest.status)}
-                stroke="var(--text-primary)"
-                strokeWidth="1"
-              >
-                <title>Latest incremental point (increase since onset)</title>
-              </circle>
-            )}
-          </svg>
-          <p className="caption" style={{ margin: '0 0 6px' }}>
-            ● incremental (since onset) · ○ cumulative · IEC 60599 Annex [V %, C boundaries]
-          </p>
+                  <title>Cumulative point (all gas)</title>
+                </circle>
+              )}
+              {latestXY !== undefined && latest !== undefined && (
+                <circle
+                  cx={latestXY.x}
+                  cy={latestXY.y}
+                  r="5"
+                  fill={statusColor(latest.status)}
+                  stroke="var(--text-primary)"
+                  strokeWidth="1"
+                >
+                  <title>Latest incremental point (increase since onset)</title>
+                </circle>
+              )}
+            </svg>
+            <p className="caption duval-legend">
+              ● incremental (since onset)
+              <br />○ cumulative
+              <br />
+              IEC 60599 Annex [V %, C boundaries]
+            </p>
+          </div>
           <table className="gas">
             <thead>
               <tr>

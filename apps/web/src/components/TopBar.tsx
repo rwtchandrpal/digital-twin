@@ -3,29 +3,47 @@
  * control (POST /sim/clock), pause, playback toggle, unack badge (scrolls to Band 3; the
  * aria-live region is the active-alarm count in Band 3, §9.6 / P7 decision 13) and the
  * simulator-drawer button. Indicator (P7 A3): RECONNECTING wins over PLAYBACK, which wins over
- * LIVE.
+ * LIVE. HMI Pass 2 (DECISIONS 29 Nov): while COMMS.STALE.* is active on a live stream the pill reads
+ * "LIVE · FIELD DATA STALE" (slate); in playback the clock shows the viewed time and the speed /
+ * pause controls are disabled (they drive the live clock, not the scrubber).
  */
 import { useState, type MutableRefObject } from 'react';
 import { playback } from '../playback.js';
 import { postClock } from '../api.js';
-import { fmtSimTs } from '../format.js';
+import { fmtSimTs, NBSP } from '../format.js';
 import { timeZoneOf, useTwin } from '../store.js';
+import { RULE_PREFIX } from '../ruleIds.js';
 
 function LiveIndicator() {
   const conn = useTwin((s) => s.data.conn);
   const mode = useTwin((s) => s.data.mode);
+  const fieldStale = useTwin((s) =>
+    Object.values(s.data.alarms).some(
+      (a) =>
+        a.ruleId.startsWith(RULE_PREFIX.commsStale) &&
+        a.state !== 'NORMAL' &&
+        a.state !== 'RTN_UNACK',
+    ),
+  );
   if (conn !== 'live')
     return (
-      <span className="live-ind" style={{ color: 'var(--off-fg)' }}>
+      <span className="live-ind offline">
         <span className="dot" style={{ background: 'var(--offline)' }} aria-hidden="true" />
         {conn === 'connecting' ? 'CONNECTING' : 'RECONNECTING'}
       </span>
     );
   if (mode === 'playback')
     return (
-      <span className="live-ind">
+      <span className="live-ind playback">
         <span className="dot" style={{ background: 'var(--warn)' }} aria-hidden="true" />
         PLAYBACK
+      </span>
+    );
+  if (fieldStale)
+    return (
+      <span className="live-ind field-stale" title="COMMS.STALE active: no fresh field frames">
+        <span className="dot" style={{ background: 'var(--offline)' }} aria-hidden="true" />
+        LIVE · FIELD DATA STALE
       </span>
     );
   return (
@@ -50,6 +68,8 @@ export function TopBar({
   const conn = useTwin((s) => s.data.conn);
   const mode = useTwin((s) => s.data.mode);
   const unack = useTwin((s) => s.data.unack);
+  const pbAt = useTwin((s) => s.data.playback.state?.at ?? s.data.playback.at);
+  const pbMode = mode === 'playback';
   const dispatch = useTwin((s) => s.dispatch);
   const [busy, setBusy] = useState(false);
   const tz = timeZoneOf(asset);
@@ -63,17 +83,31 @@ export function TopBar({
       .finally(() => setBusy(false));
   };
 
-  const name = asset ? `${asset.config.asset.id} · ${asset.config.asset.name}` : 'TX-01';
+  const np = asset?.config.assumptions.nameplate;
+  // Spec strip from the nameplate (config), e.g. "132/33 kV · 60/100 MVA · ONAN/ONAF".
+  const spec =
+    np === undefined
+      ? null
+      : `${np.hvKv}/${np.lvKv}${NBSP}kV · ${np.ratingOnanMva}/${np.ratingOnafMva}${NBSP}MVA · ONAN/ONAF`;
   return (
     <header className={`topbar${mode === 'playback' ? ' playback' : ''}`}>
       <div className="row">
-        <h1>{name}</h1>
+        <h1 title={asset?.config.asset.name}>{asset?.config.asset.id ?? 'TX-01'}</h1>
+        {spec !== null && <span className="spec">{spec}</span>}
+        <span className="sep" aria-hidden="true" />
         <LiveIndicator />
-        <span className={`ts${conn !== 'live' ? ' stale' : ''}`} aria-label="Simulation time">
-          <span className="caption">SIM</span> {fmtSimTs(live?.simTs ?? null, tz)} IST
-        </span>
+        {pbMode ? (
+          <span className="ts num viewing" aria-label="Viewed playback time">
+            <span className="caption">VIEWING</span> {fmtSimTs(pbAt, tz)} SIM
+          </span>
+        ) : (
+          <span className={`ts num${conn !== 'live' ? ' stale' : ''}`} aria-label="Simulation time">
+            <span className="caption">SIM</span> {fmtSimTs(live?.simTs ?? null, tz)} IST
+          </span>
+        )}
         {live?.paused && <span className="tag off">paused</span>}
       </div>
+      <span className="spacer" />
       <div className="row">
         <div className="seg" role="group" aria-label="Simulation speed">
           {speeds.map((sp) => (
@@ -81,8 +115,9 @@ export function TopBar({
               key={sp}
               type="button"
               aria-pressed={live?.speed === sp}
-              disabled={busy}
-              onClick={() => clock({ speed: sp })}
+              disabled={pbMode}
+              title={pbMode ? 'Live clock control: not available in playback' : undefined}
+              onClick={() => !busy && clock({ speed: sp })}
             >
               ×{sp}
             </button>
@@ -93,12 +128,13 @@ export function TopBar({
           className="btn"
           aria-pressed={live?.paused ?? false}
           aria-label={live?.paused ? 'Resume simulation' : 'Pause simulation'}
-          disabled={busy || live === null}
+          disabled={busy || live === null || pbMode}
+          title={pbMode ? 'Live clock control: not available in playback' : undefined}
           onClick={() => clock({ paused: !(live?.paused ?? false) })}
         >
           {live?.paused ? '▶' : '❚❚'}
         </button>
-        <span className="spacer" />
+        <span className="sep" aria-hidden="true" />
         <button
           type="button"
           className="btn"
@@ -121,9 +157,10 @@ export function TopBar({
           type="button"
           className="btn"
           aria-expanded={drawerOpen}
+          aria-label="Simulator controls"
           onClick={onToggleDrawer}
         >
-          ⚙ Simulator controls
+          ⚙ Simulator
         </button>
       </div>
     </header>

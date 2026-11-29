@@ -1,13 +1,15 @@
-/* Design tokens — architecture §9.2 (exact values, kept verbatim: excluded from Prettier).
+/* Design tokens — architecture §9.2 (kept verbatim: excluded from Prettier), with the HMI Pass 1
+   revisions of 29 Nov (DECISIONS.md): canvas #F1F5F9, 4 px radius, focus ring #2563EB (≥ 3:1 on
+   white), and a dark-slate command-bar (chrome) set used only by the top bar.
    Saturated status colours are for non-text graphics only; status text uses the -fg on -bg pairs. */
 :root {
   /* canvas & surfaces */
-  --bg-canvas: #F8FAFC;   --bg-surface: #FFFFFF;   --bg-subtle: #F1F5F9;
+  --bg-canvas: #F1F5F9;   --bg-surface: #FFFFFF;   --bg-subtle: #F1F5F9;
   --border: #E2E8F0;      --border-strong: #CBD5E1;
   /* text */
   --text-primary: #0F172A; --text-secondary: #1E293B; --text-muted: #475569;
   /* interactive (controls only, never status) */
-  --action: #2563EB; --action-hover: #1D4ED8; --focus-ring: #93C5FD;
+  --action: #2563EB; --action-hover: #1D4ED8; --focus-ring: #2563EB;
   /* status: saturated (indicators, bars, borders, gauge arcs, icons) */
   --ok: #16A34A; --warn: #D97706; --crit: #DC2626; --offline: #64748B;
   /* status: text-on-tint pairs (badges, banners) */
@@ -17,7 +19,13 @@
   --off-bg: #F1F5F9;  --off-fg: #475569;
   /* playback */
   --playback-bg: #FDE68A; --playback-fg: #0F172A;
+  /* command bar (top bar only) */
+  --chrome-bg: #0F172A; --chrome-border: #1E293B; --chrome-text: #F8FAFC; --chrome-muted: #94A3B8;
+  /* analog bars: neutral fill and track */
+  --bar-fill: #475569; --bar-track: #E2E8F0;
+  /* schematic: secondary detail lines (coil turns, core, oil level); primary outlines use --offline */
+  --line-secondary: #94A3B8;
   /* spacing & shape */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
-  --radius: 6px; --shadow: none;
+  --radius: 4px; --shadow: none;
 }

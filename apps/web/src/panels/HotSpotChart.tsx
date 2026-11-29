@@ -24,7 +24,8 @@ import {
   type RangeId,
 } from '../chartWindow.js';
 import { cssVar } from '../echarts.js';
-import { fmtAxisTs, fmtDurationMin, fmtSimTs, fmtTemp, NBSP } from '../format.js';
+import { fmtAxisTs, fmtSimTs, fmtTemp, NBSP } from '../format.js';
+import { forecastText } from '../forecastText.js';
 import type { RingPoint } from '../reducers.js';
 import { timeZoneOf, useTwin, useView } from '../store.js';
 import { rawHorizonMs } from '../view.js';
@@ -173,7 +174,7 @@ export function HotSpotChart() {
         formatter: l.label,
         position: 'insideEndTop',
         color: cssVar(l.labelColor),
-        fontSize: 10,
+        fontSize: 11,
       },
     }));
     const from = endMs - rangeMs;
@@ -193,10 +194,12 @@ export function HotSpotChart() {
       xAxis: f.ts,
       lineStyle: { color: cssVar('--offline'), type: 'dashed', width: 1 },
       label: {
-        formatter: `▲ ${f.label}`,
-        position: 'insideEndTop',
+        // Short, horizontal, above the plot (HMI Pass 1): never prints over the limit labels.
+        formatter: `⚑ ${f.label.split('_')[0] ?? f.label}`,
+        position: 'end',
+        distance: 4,
         color: cssVar('--off-fg'),
-        fontSize: 10,
+        fontSize: 11,
       },
     }));
     const cursor = playback
@@ -206,9 +209,10 @@ export function HotSpotChart() {
             lineStyle: { color: cssVar('--text-primary'), type: 'solid', width: 1 },
             label: {
               formatter: `at ${fmtSimTs(endMs, tz).slice(11, 16)}`,
-              position: 'insideEndTop',
+              position: 'end',
+              distance: 4,
               color: cssVar('--text-primary'),
-              fontSize: 10,
+              fontSize: 11,
             },
           },
         ]
@@ -256,7 +260,7 @@ export function HotSpotChart() {
           tooltip: { show: false },
         },
         {
-          name: 'Residual (measured − model)',
+          name: 'Residual r',
           type: 'line',
           stack: 'res',
           symbol: 'none',
@@ -306,15 +310,20 @@ export function HotSpotChart() {
     const withDate = rangeMs > 24 * 3_600_000 || range === '24h';
     return {
       animation: false,
-      grid: { left: 48, right: 48, top: 28, bottom: 28 },
+      // Legend row, then a 22 px strip for scenario flags above the plot (HMI Pass 1).
+      grid: { left: 44, right: 44, top: 46, bottom: 24 },
+      // Centred legend: clear of the °C (left) and pu (right) axis names (HMI Pass 2).
       legend: {
-        top: 0,
+        top: 2,
+        left: 'center',
+        itemWidth: 16,
+        itemGap: 10,
         textStyle: { color: tm, fontSize: 11 },
         data: [
           'Measured (FO)',
           'IEC 60076-7 model',
           'Load',
-          ...(residualActive ? ['Residual (measured − model)'] : []),
+          ...(residualActive ? ['Residual r'] : []),
         ],
       },
       tooltip: {
@@ -327,7 +336,7 @@ export function HotSpotChart() {
         max: endMs,
         axisLabel: {
           color: tm,
-          fontSize: 10,
+          fontSize: 11,
           formatter: (v: number) => fmtAxisTs(v, tz, withDate),
         },
         axisLine: { lineStyle: { color: grid } },
@@ -338,8 +347,9 @@ export function HotSpotChart() {
           name: '°C',
           min: (v: { min: number }) => Math.floor(Math.min(v.min, 40) / 10) * 10,
           max: (v: { max: number }) => Math.max(150, Math.ceil(v.max / 10) * 10),
-          axisLabel: { color: tm, fontSize: 10 },
-          nameTextStyle: { color: tm },
+          axisLabel: { color: tm, fontSize: 11 },
+          nameTextStyle: { color: tm, fontSize: 11, align: 'right' },
+          nameGap: 20,
           splitLine: { lineStyle: { color: grid } },
         },
         {
@@ -347,8 +357,9 @@ export function HotSpotChart() {
           name: 'pu',
           min: 0,
           max: (v: { max: number }) => Math.max(1.5, Math.ceil(v.max * 10) / 10),
-          axisLabel: { color: tm, fontSize: 10 },
-          nameTextStyle: { color: tm },
+          axisLabel: { color: tm, fontSize: 11 },
+          nameTextStyle: { color: tm, fontSize: 11, align: 'left' },
+          nameGap: 20,
           splitLine: { show: false },
         },
       ],
@@ -374,11 +385,13 @@ export function HotSpotChart() {
   const fc = view.forecast;
   const fcText = playback
     ? 'Forecast: not available in playback'
-    : fc === null
+    : fc === null || asset === null
       ? 'Forecast: —'
-      : fc.to110Min === null && fc.to120Min === null && fc.to140Min === null
-        ? `Forecast at current load: no limit crossing within ${asset ? asset.config.forecast.horizonMin / 60 : 6}${NBSP}h`
-        : `Forecast at current load: 110${NBSP}°C in ${fmtDurationMin(fc.to110Min)} · 120${NBSP}°C in ${fmtDurationMin(fc.to120Min)} · 140${NBSP}°C in ${fmtDurationMin(fc.to140Min)}`;
+      : forecastText(
+          fc,
+          view.latest?.hotspot_fo_c ?? view.model?.hotspot_c ?? null,
+          asset.config.forecast.horizonMin / 60,
+        );
 
   return (
     <section className="panel" aria-labelledby="hs-title">

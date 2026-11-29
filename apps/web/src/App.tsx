@@ -85,9 +85,14 @@ export function App() {
         </div>
         <div className="band band3">
           <AlarmTable />
-          {mode === 'playback' && <PlaybackScrubber />}
         </div>
       </main>
+      {/* Docked at the viewport bottom (HMI Pass 2, DECISIONS 29 Nov): no scrolling to scrub. */}
+      {mode === 'playback' && (
+        <div className="scrubber-dock">
+          <PlaybackScrubber />
+        </div>
+      )}
       {drawer && <Drawer ref={heading} onClose={closeDrawer} />}
     </>
   );

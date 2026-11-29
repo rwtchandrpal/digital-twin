@@ -39,16 +39,18 @@ button {
   outline-offset: 2px;
 }
 
-/* ---------------------------------------------------------------- layout (§9.4) */
+/* ---------------------------------------------------------------- layout (§9.4)
+   HMI Pass 1 (DECISIONS 29 Nov): 12 px gutters and 12/16 px page padding so Band 3 starts
+   above the fold at 1440×900. */
 .page {
-  padding: var(--space-6);
+  padding: var(--space-3) var(--space-4);
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 .band {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 .band > * {
   grid-column: 1 / -1;
@@ -76,15 +78,16 @@ button {
 
 .panel {
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  padding: var(--space-4);
+  padding: var(--space-3);
   min-width: 0;
 }
 .panel-title {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-2);
   font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-secondary);
@@ -92,6 +95,30 @@ button {
   align-items: center;
   gap: var(--space-2);
   justify-content: space-between;
+}
+.panel-title .tag {
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 16px;
+}
+/* Band 2: the charts fill the panel height, so no blank void sits under them.
+   contain: size: ECharts writes a fixed px height on its inner div; without containment that
+   height counts as content, so the band could grow once (a transient) and never shrink back. */
+.band2 > .panel {
+  display: flex;
+  flex-direction: column;
+}
+.band2 .chart {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 290px;
+  contain: size;
+}
+.band2 .chart-sm {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 200px;
+  contain: size;
 }
 .muted {
   color: var(--text-muted);
@@ -109,27 +136,115 @@ button {
 }
 
 /* ---------------------------------------------------------------- top bar (§9.5) */
+/* HMI Pass 1 (DECISIONS 29 Nov): one 48 px dark-slate command bar at ≥ 1280 px. Status
+   (asset, live state, SIM clock) on the left is the anchor; the simulator controls on the right
+   are visually subordinate (ghost buttons in --chrome-muted). */
 .topbar {
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border);
-  padding: var(--space-3) var(--space-6);
-  display: grid;
-  gap: var(--space-2);
+  background: var(--chrome-bg);
+  color: var(--chrome-text);
+  border-bottom: 1px solid var(--chrome-border);
+  padding: var(--space-2) var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+@media (min-width: 1280px) {
+  .topbar {
+    flex-wrap: nowrap;
+    height: 48px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+.topbar .row {
+  flex-wrap: nowrap;
 }
 .topbar h1 {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.topbar .spec {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--chrome-muted);
+  white-space: nowrap;
+}
+.topbar .ts {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.topbar .ts .caption,
+.topbar .ts.stale {
+  color: var(--chrome-muted) !important;
 }
 .topbar .spacer {
   flex: 1;
+}
+.topbar .sep {
+  width: 1px;
+  height: 20px;
+  background: var(--chrome-border);
+}
+.topbar .btn,
+.topbar .seg button {
+  background: transparent;
+  color: var(--chrome-muted);
+  border-color: #334155;
+  font-size: 13px;
+  padding: 3px 9px;
+}
+.topbar .seg {
+  border-color: #334155;
+}
+.topbar .btn:hover,
+.topbar .seg button:hover:not([aria-pressed='true']) {
+  background: var(--chrome-border);
+  color: var(--chrome-text);
+}
+.topbar .seg button[aria-pressed='true'] {
+  background: var(--action);
+  color: #ffffff;
+}
+.topbar .btn[aria-pressed='true'] {
+  color: var(--chrome-text);
+  border-color: var(--chrome-muted);
+}
+.topbar .badge-unack {
+  border: 1px solid #334155;
+  background: transparent;
+  color: var(--chrome-muted);
+  padding: 3px 9px;
+  border-radius: var(--radius);
+}
+.topbar .badge-unack.crit {
+  background: var(--crit-bg);
+  color: var(--crit-fg);
+  border-color: var(--crit);
+  font-weight: 600;
 }
 .live-ind {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  border: 1px solid #334155;
+  white-space: nowrap;
+}
+.live-ind.playback {
+  background: var(--playback-bg);
+  color: var(--playback-fg);
+  border-color: var(--playback-bg);
+}
+.live-ind.offline {
+  color: var(--chrome-muted);
 }
 .dot {
   width: 10px;
@@ -251,13 +366,24 @@ button {
 /* ---------------------------------------------------------------- KPI tile (§9.5) */
 .kpis {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-2);
+}
+/* HMI Pass 1: 2×2 tile grid (equal rows) at ≥ 1280 px. */
+@media (min-width: 1280px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+  }
 }
 .kpi-tile {
   border: 1px solid var(--border);
-  border-left: 3px solid transparent;
+  border-left: 3px solid var(--border);
   border-radius: var(--radius);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) 10px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .kpi-tile.s-warning {
   border-left-color: var(--warn);
@@ -280,6 +406,7 @@ button {
 .kpi {
   font-size: 28px;
   font-weight: 600;
+  line-height: 32px;
   white-space: nowrap;
 }
 .kpi .unit {
@@ -288,9 +415,39 @@ button {
   color: var(--text-muted);
 }
 .kpi-sub {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-secondary);
-  white-space: nowrap;
+  line-height: 16px;
+}
+
+/* Analog range bar (HMI Pass 1): neutral fill; coloured only while the governing alarm is
+   active (same rule as the chart limit lines, thresholds.ts). Ticks are the rule setpoints. */
+.abar {
+  position: relative;
+  height: 6px;
+  margin: 6px 0 4px;
+  background: var(--bar-track);
+  border-radius: 1px;
+}
+.abar .fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--bar-fill);
+  border-radius: 1px;
+}
+.abar .tick {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  background: var(--text-muted);
+}
+.abar.thin {
+  height: 4px;
+  margin: 3px 0 0;
 }
 
 /* ---------------------------------------------------------------- states (§9.5) */
@@ -320,22 +477,85 @@ button {
 }
 
 /* ---------------------------------------------------------------- panels */
+/* Health index (HMI Pass 1): compact gauge, factor mini-bars, principal-finding callout. */
+.gauge {
+  position: relative;
+  width: 160px;
+  margin: 0 auto;
+}
+.gauge svg {
+  display: block;
+}
+.gauge-readout {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
 .gauge-num {
-  font-size: 40px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.gauge-readout .tag {
+  line-height: 15px;
+}
+.factors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px var(--space-3);
+  margin-top: 6px;
+}
+.factor-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--text-muted);
+}
+.factor-head .num {
+  color: var(--text-primary);
   font-weight: 600;
 }
 .finding {
-  border-top: 1px solid var(--border);
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
+  margin-top: 6px;
+  padding: 6px var(--space-2);
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 2px;
+}
+.finding.s-warning {
+  border-left-color: var(--warn);
+}
+.finding.s-crit {
+  border-left-color: var(--crit);
+}
+.finding p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 17px;
+}
+.finding .clamp {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .finding ul {
   margin: var(--space-2) 0 0;
   padding-left: 18px;
+  font-size: 13px;
 }
 .tabs {
   display: inline-flex;
   gap: 2px;
+}
+.seg.tabs button {
+  padding: 2px 8px;
+  font-size: 13px;
 }
 .chart {
   width: 100%;
@@ -357,22 +577,50 @@ button {
   padding: 4px 8px;
   font-size: 13px;
 }
+.schematic-svg {
+  display: block;
+  width: 100%;
+  max-height: 236px;
+}
 table.gas {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 14px;
 }
 table.gas th {
   text-align: left;
   font-weight: 500;
   color: var(--text-muted);
   font-size: 12px;
-  border-bottom: 1px solid var(--border);
-  padding: 2px 4px;
+  border-bottom: 1px solid var(--border-strong);
+  padding: 1px 6px;
 }
 table.gas td {
-  padding: 3px 4px;
+  padding: 1px 6px;
   border-bottom: 1px solid var(--border);
+}
+table.gas .tag {
+  padding: 0 5px;
+  line-height: 14px;
+}
+/* Duval (HMI Pass 1): triangle capped at 215 px, legend in its empty top-left corner. */
+.duval-plot {
+  position: relative;
+  margin-bottom: 4px;
+}
+.duval-plot svg {
+  display: block;
+  width: 100%;
+  max-height: 215px;
+}
+.duval-legend {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  max-width: 34%;
+  line-height: 15px;
 }
 table.gas td.num {
   text-align: right;
@@ -392,6 +640,7 @@ table.gas td.num {
   border-bottom: 3px solid var(--warn);
 }
 
+/* Non-reflowing overlay (HMI Pass 1): opening it never compresses the 12-column grid. */
 .drawer {
   position: fixed;
   top: 0;
@@ -399,7 +648,8 @@ table.gas td.num {
   bottom: 0;
   width: 400px;
   background: var(--bg-surface);
-  border-left: 1px solid var(--border-strong);
+  border-left: 1px solid var(--text-muted);
+  box-shadow: -6px 0 16px rgba(15, 23, 42, 0.12);
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -443,7 +693,7 @@ table.alarms th {
 }
 table.alarms td {
   border-bottom: 1px solid var(--border);
-  padding: 6px;
+  padding: 4px 6px;
   vertical-align: top;
 }
 table.alarms td.num {
@@ -526,14 +776,14 @@ td.expl {
 }
 .scrub-markers {
   position: relative;
-  height: 18px;
+  height: 22px;
   margin: 0 8px;
 }
 .marker {
   position: absolute;
   top: 0;
   width: 10px;
-  height: 16px;
+  height: 20px;
   margin-left: -5px;
   padding: 0;
   border: 0;
@@ -544,8 +794,8 @@ td.expl {
 }
 .marker.m-alarm,
 .marker.m-action {
-  width: 4px;
-  margin-left: -2px;
+  width: 6px;
+  margin-left: -3px;
 }
 .marker.t-crit {
   background: var(--crit);
@@ -632,8 +882,131 @@ td.expl {
 .chart-sm-empty {
   min-height: 160px;
 }
-@media (min-width: 1280px) {
+/* Only where the page still has ≥ 1400 px beside the drawer does it make room for it. */
+@media (min-width: 1800px) {
   .page.with-drawer {
     margin-right: 400px;
   }
+}
+
+/* ---------------------------------------------------------------- Pass 2: schematic (§9.5) */
+.sch-panel {
+  position: relative;
+}
+.sch-legend {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+/* White halo behind callouts and labels so lines never cut through them. */
+.sch-callout,
+.halo {
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.sch-part {
+  cursor: default;
+  outline: none;
+}
+.sch-part:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.sch-tip {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  background: var(--bg-surface);
+  border: 1px solid var(--offline);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.sch-tip-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.sch-tip dl {
+  margin: 4px 0 0;
+  display: grid;
+  gap: 1px;
+}
+.sch-tip dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sch-tip dt {
+  color: var(--text-muted);
+}
+.sch-tip dd {
+  margin: 0;
+  font-weight: 600;
+}
+.sch-tip ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+/* ---------------------------------------------------------------- Pass 2: alarm table */
+/* Critical stands apart from alarm in < 1 s: 6 px border + crit tint (alarm keeps 3 px on white). */
+.alarm-row.sev-critical > td {
+  background: var(--crit-bg);
+}
+.alarm-row.sev-critical > td:first-child {
+  border-left-width: 6px;
+}
+/* The confirm popover sits in the flow of the detail cell: it never covers the row below. */
+.popover {
+  position: static;
+  margin: 8px 0;
+  border: 1px solid var(--offline);
+}
+.seg button:disabled {
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- Pass 2: mode clarity */
+.live-ind.field-stale {
+  background: #334155;
+  color: var(--chrome-text);
+  border-color: var(--chrome-muted);
+}
+.topbar .ts.viewing {
+  background: var(--playback-bg);
+  color: var(--playback-fg);
+  padding: 1px 8px;
+  border-radius: var(--radius);
+}
+.topbar .ts.viewing .caption {
+  color: var(--playback-fg) !important;
+  font-weight: 600;
+}
+.topbar .seg button:disabled,
+.topbar .btn:disabled {
+  color: var(--chrome-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* Playback scrubber docked at the viewport bottom. */
+.scrubber-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 8;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-strong);
+  padding: var(--space-2) var(--space-4);
+}
+.scrubber-dock .panel.scrubber {
+  border: 0;
+  padding: 0;
+  margin: 0;
 }

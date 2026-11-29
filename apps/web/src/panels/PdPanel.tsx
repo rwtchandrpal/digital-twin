@@ -240,7 +240,7 @@ export function PdPanel() {
         </span>
         <span>1-h mean {playback ? fmtPc(shown?.rolling) : fmtPc(pd?.mean1hPc)}</span>
       </div>
-      <div className="row num" style={{ justifyContent: 'space-between', marginTop: 6 }}>
+      <div className="row num" style={{ justifyContent: 'space-between', marginTop: 4 }}>
         <span className="caption">pulse rate (24 h)</span>
         {spark === null ? (
           <span className="caption">—</span>
@@ -251,11 +251,6 @@ export function PdPanel() {
         )}
         <span>{fmtPps(shown?.pps.at(-1)?.mean)}</span>
       </div>
-      {!playback && data?.rolling !== undefined && data.rolling !== null && (
-        <p className="caption" style={{ margin: '6px 0 0' }} data-testid="pd-rolling">
-          rolling hour from history {fmtPc(data.rolling)} (core {fmtPc(pd?.mean1hPc)})
-        </p>
-      )}
     </section>
   );
 }

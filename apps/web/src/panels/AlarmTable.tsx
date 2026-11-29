@@ -22,6 +22,8 @@ import {
 } from '../alarmTable.js';
 import { fmtDurationMin, fmtSimTs, NBSP } from '../format.js';
 import { tintOf } from '../schematic.js';
+import { c2h2Clause, cleanCopy, hasValue } from '../alarmText.js';
+import { RULE } from '../ruleIds.js';
 import { timeZoneOf, useTwin, useView } from '../store.js';
 import { historyStartMs } from '../view.js';
 import type { AlarmJson, AssetJson, ViewAlarm } from '../types.js';
@@ -79,9 +81,19 @@ function Explanation({ a, asset }: { a: ViewAlarm; asset: AssetJson | null }) {
   const rule = ruleOf(asset, a.ruleId);
   if (a.explanation !== null) {
     const ref = a.explanation.standardRef;
+    const summary = cleanCopy(a.explanation.summary);
+    // A summary with no value (DGA.C2H2) gets the value against the rule limit (HMI Pass 2).
+    const extra =
+      hasValue(summary) || a.lastValue === null
+        ? null
+        : a.ruleId === RULE.dgaC2h2 && asset !== null
+          ? c2h2Clause(a.lastValue, asset.config.dga.c2h2Rule)
+          : `${a.lastValue.toFixed(1)}${rule ? `${NBSP}${UNIT[rule.unit] ?? rule.unit}` : ''}`;
     return (
       <>
-        {a.explanation.summary}
+        {summary}
+        {extra !== null && <> · {extra}</>}
+        <span className="caption"> (at raise)</span>
         <span className="caption">
           {' '}
           · {ref.id} [{ref.confidence === 'check' ? 'C' : ref.confidence === 'design' ? 'D' : 'V'}]
@@ -93,7 +105,7 @@ function Explanation({ a, asset }: { a: ViewAlarm; asset: AssetJson | null }) {
   const unit = rule === undefined ? '' : (UNIT[rule.unit] ?? rule.unit);
   return (
     <>
-      {rule?.signal ?? a.ruleId}
+      {cleanCopy(rule?.signal ?? a.ruleId)}
       {a.lastValue !== null && (
         <>
           {' '}
@@ -196,7 +208,9 @@ function Row({
   const detailId = `alarm-detail-${a.id}`;
   return (
     <Fragment>
-      <tr className={`alarm-row sev-${sev}${unack ? ' unack' : ''}`}>
+      <tr
+        className={`alarm-row sev-${sev}${a.severity === 'critical' ? ' sev-critical' : ''}${unack ? ' unack' : ''}`}
+      >
         <td>
           <SevBadge severity={a.severity} />
         </td>
@@ -268,7 +282,7 @@ function Row({
                     <ul>
                       {ex.evidence.map((e) => (
                         <li key={e.label}>
-                          {e.label}: <span className="num">{e.value}</span>
+                          {cleanCopy(e.label)}: <span className="num">{cleanCopy(e.value)}</span>
                         </li>
                       ))}
                     </ul>
@@ -282,12 +296,12 @@ function Row({
                   </p>
                   <div className="caption">
                     {ex.standardRef.id}
-                    {ex.standardRef.clause ? ` · ${ex.standardRef.clause}` : ''}
+                    {ex.standardRef.clause ? ` · ${cleanCopy(ex.standardRef.clause)}` : ''}
                   </div>
                 </div>
                 <div>
                   <div className="caption">Recommendation</div>
-                  <p>{ex.recommendation?.text ?? '—'}</p>
+                  <p>{ex.recommendation ? cleanCopy(ex.recommendation.text) : '—'}</p>
                   {action !== null && <ActionButton a={a} spec={action} disabled={!live} />}
                 </div>
               </div>
