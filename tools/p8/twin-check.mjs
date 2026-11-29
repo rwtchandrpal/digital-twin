@@ -7,6 +7,7 @@
  *   node tools/p8/twin-check.mjs overruns  <base> [speed] [sec]    tickOverruns delta at a speed
  *   node tools/p8/twin-check.mjs arcing    <base>                  ARCING at ×3600 → DGA.C2H2 ≤ 5 s, then clean up
  *   node tools/p8/twin-check.mjs coldstart <base> [idleMin=16]     no requests for idleMin, then time to /healthz 200
+ *   node tools/p8/twin-check.mjs sseidle   <base> [idleMin=17]     only /stream open: does it keep Render awake?
  *   node tools/p8/twin-check.mjs wait      <base> [timeoutSec=600] poll until /healthz 200, print ms
  *
  * Exit code 0 = every check passed. Output is plain text, one check per line.
@@ -14,7 +15,7 @@
 const [cmd, rawBase, a1, a2] = process.argv.slice(2);
 if (!cmd || !rawBase) {
   console.error(
-    'usage: twin-check.mjs <smoke|stream|overruns|arcing|coldstart|wait> <baseUrl> [args]',
+    'usage: twin-check.mjs <smoke|stream|overruns|arcing|coldstart|sseidle|wait> <baseUrl> [args]',
   );
   process.exit(2);
 }
@@ -184,18 +185,29 @@ async function overruns(speed = 60, seconds = 120) {
 }
 
 async function arcing() {
+  // Precondition: a DGA.C2H2 alarm that is already open (e.g. from a THERMAL_FAULT left running)
+  // would make the check pass without ARCING doing anything. Refuse to run in that state.
+  const pre = (await getJson('/alarms?state=active')).body.find((x) => x.ruleId === 'DGA.C2H2');
+  if (
+    !ok(
+      pre === undefined,
+      `precondition: no DGA.C2H2 already open${pre ? ` (alarm ${pre.id} ${pre.state}, raised at sim ${pre.raisedAt}; restart the service or let it clear)` : ''}`,
+    )
+  )
+    return;
   const clock = await post('/sim/clock', { speed: 3600 });
   ok(clock.r.status === 200, `speed ×3600 (${clock.r.status})`);
+  const injectSimTs = (await getJson('/healthz')).body.simTs;
   const sc = await post('/sim/scenarios', { type: 'ARCING', severity: 30 });
   ok(
     sc.r.status < 300 && sc.body.id !== undefined,
-    `ARCING injected (${sc.r.status} id ${sc.body.id})`,
+    `ARCING injected (${sc.r.status} id ${sc.body.id}) at sim ${injectSimTs}`,
   );
   const t0 = now();
   let found;
   while (now() - t0 < 5000 && !found) {
     const { body } = await getJson('/alarms?state=active');
-    found = body.find((x) => x.ruleId === 'DGA.C2H2');
+    found = body.find((x) => x.ruleId === 'DGA.C2H2' && x.raisedAt >= injectSimTs);
     if (!found) await sleep(250);
   }
   const dt = now() - t0;
@@ -249,8 +261,36 @@ async function coldstart(idleMin = 16) {
     console.log(`info  /healthz ${JSON.stringify(w.body)} (uptimeS small = it really restarted)`);
 }
 
+/**
+ * Does an open SSE stream alone keep a Render free service awake? Holds only /stream open (no
+ * other requests) for idleMin, then compares /healthz uptimeS with the elapsed time: a restart
+ * (spin-down + cold start) shows as uptimeS < elapsed, or as a dropped stream.
+ */
+async function sseIdle(idleMin = 17) {
+  const before = (await getJson('/healthz')).body;
+  const t0 = now();
+  console.log(
+    `info  ${new Date().toISOString()} holding ONLY /stream open for ${idleMin} min ` +
+      `(uptimeS ${before.uptimeS}); pause the uptime monitor, close dashboard tabs`,
+  );
+  const st = await readStream({ durationMs: idleMin * 60_000 });
+  const elapsedS = (now() - t0) / 1000;
+  const w = await waitHealthy(900);
+  const after = w.body ?? {};
+  const restarted = after.uptimeS !== undefined && after.uptimeS < before.uptimeS + elapsedS - 60;
+  console.log(
+    `info  stream: drops ${st.drops}${st.error ? ` (${st.error})` : ''}, hb ${st.hb}, ` +
+      `max inter-chunk gap ${fmtS(st.maxGapMs)}; uptimeS ${before.uptimeS} → ${after.uptimeS} ` +
+      `over ${elapsedS.toFixed(0)} s; next /healthz 200 in ${w.ms === null ? 'timeout' : fmtS(w.ms)}`,
+  );
+  console.log(
+    `RESULT  open SSE stream alone ${!restarted && st.drops === 0 ? 'KEPT the service awake' : 'did NOT keep the service awake (it restarted or the stream was cut)'}`,
+  );
+}
+
 const cmds = {
   smoke,
+  sseidle: () => sseIdle(Number(a1 ?? 17)),
   stream: () => stream(Number(a1 ?? 10)),
   overruns: () => overruns(a1 ?? 60, a2 ?? 120),
   arcing,
@@ -265,4 +305,4 @@ if (!cmds[cmd]) {
   process.exit(2);
 }
 await cmds[cmd]();
-process.exit(failures === 0 ? 0 : 1);
+process.exitCode = failures === 0 ? 0 : 1;
