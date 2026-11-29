@@ -21,7 +21,7 @@ packages/*/test/**/*.js
 apps/*/test/**/*.js
 
 # Local-only planning and working notes (not part of the submission)
-AI_NOTE*.md
+/AI_NOTE*.md
 CLAUDE.md
 docs/brief.md
 docs/DECISIONS.md

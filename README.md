@@ -6,6 +6,7 @@ A digital shadow of a 132/33 kV, 60/100 MVA ONAN/ONAF oil-immersed power transfo
 
 - **Live app:** <https://tx-01-twin.onrender.com/> (Render free tier: about 45 s cold start while it boots and deterministically seeds 30 days of telemetry; the disk is ephemeral, so acks and scenarios reset on restart)
 - **Research note:** [RESEARCH_NOTE.md](RESEARCH_NOTE.md) (PDF: [https://drive.google.com/file/d/1H9_3zn6YQcVEgW6V1zQK344b2gP78uR5/view])
+- **AI usage note:** [docs/AI_NOTE.md](docs/AI_NOTE.md)
 - **Deep dive:** [docs/architecture.md](docs/architecture.md) · [docs/implementation_plan.md](docs/implementation_plan.md)
 
 ## Capabilities and maturity
