@@ -2,23 +2,22 @@
 
 > **Asset:** one oil-immersed power transformer, 132/33 kV, 60/100 MVA ONAN/ONAF  
 > **Build:** Rugged Monitoring GBPUAT take-home, Software track (inspired by RM EYE, not a clone)  
-> **Status:** Phase 2 design, frozen for implementation on 27 Nov 2026  
 > **Stack:** TypeScript end to end: Node 22 LTS + Express 5, better-sqlite3, zod, React 18 + Vite, ECharts, Zustand, Vitest
 
-Every number in this document carries a **confidence tag**, so you can defend it in the interview:
+Every number in this document carries a **confidence tag**:
 
 | Tag | Meaning |
 |---|---|
 | **[V] Verified** | Read in a fetched, cited source |
 | **[C] Check** | Widely reproduced from a paywalled standard but not confirmed against the original text. Kept configurable and labelled in the UI |
 | **[D] Design choice** | A sensible engineering default that no standard prescribes. Documented and configurable |
-| **[✓ calc]** | Recomputed by script during design (`verify*.py`). These become unit-test expectations |
+| **[✓ calc]** | Recomputed by script during design (the §4.1 thermal values by `tools/verify_thermal.py`). These become unit-test expectations |
 
 ---
 
 ## 1. What this system is and is not
 
-**Claim (README wording):** *"A digital shadow of one transformer with model-based inference and a simulated return path."*
+**Claim:** *"A digital shadow of one transformer with model-based inference and a simulated return path."*
 
 - Data flows automatically from asset to model (simulated sensors → ingest → twin core). That is the **shadow** level.
 - The twin **computes what sensors cannot see**: the IEC 60076-7 hot-spot "virtual sensor," the paper ageing rate, loss of life, the DGA fault class and an explained health index.
@@ -34,7 +33,7 @@ Every number in this document carries a **confidence tag**, so you can defend it
 
 **Out of scope (documented, not built):** IEC 61850/Modbus gateway, MQTT, auth/multi-user, multiple assets/fleet view, bushings, OLTC, moisture, PRPD patterns, 3D view, ML.
 
-### 1.1 Assumptions (copy into README)
+### 1.1 Assumptions
 
 | # | Assumption | Tag |
 |---|---|---|
@@ -149,12 +148,14 @@ every 1000 ms (wall):
 ### 2.4 Repository layout
 
 ```
-/packages/domain        # pure TS: thermal, ageing, dga, duval, pd, quality, alarms, hi, codes, types
-/apps/server            # express app, sim, ingest, db, sse, seed
+/packages/domain        # pure TS: thermal, ageing, forecast, dga, duval, pd, quality, alarms, hi, codes, stats, types, config
+/apps/server            # express app: sim/, core/, ingest, db, seed, rollup, api, sse, boot
 /apps/web               # react + vite dashboard
 /config/tx-01.json      # nameplate, thermal params (twin + plant), setpoints, HI weights, scenario presets
-/docs                   # architecture.md, implementation_plan.md, DECISIONS.md
-README.md  RESEARCH_NOTE.md  AI_NOTE.md  Dockerfile  render.yaml
+/docs                   # architecture.md, implementation_plan.md
+/tools                  # verify_thermal.py (independent thermal cross-check), p8/twin-check.mjs (CI smoke check)
+/.github/workflows      # ci.yml
+README.md  RESEARCH_NOTE.md  Dockerfile  docker-compose.yml  render.yaml
 ```
 
 ---
@@ -165,14 +166,14 @@ README.md  RESEARCH_NOTE.md  AI_NOTE.md  Dockerfile  render.yaml
 
 | Concept | Definition |
 |---|---|
-| **Sim time** | Epoch milliseconds owned by `SimClock`. Starts at the wall time of boot, **floored to the whole minute** (`t0`) [revised 28 Nov, see DECISIONS.md]. Every timestamp in data, API and UI is sim time, labelled **SIM** in the UI |
+| **Sim time** | Epoch milliseconds owned by `SimClock`. Starts at the wall time of boot, **floored to the whole minute** (`t0`). Every timestamp in data, API and UI is sim time, labelled **SIM** in the UI |
 | **Wall tick** | Fixed 1 Hz loop |
 | **Speeds** | ×1 (real time), ×60 (**default**: 1 sim-min per wall-s), ×600, ×3600. Pause |
 | **Physics step** | `dt ≤ 60 s` sim. Stability requires `dt ≤ τw/2 = 3.5 min` (ONAF τw = 7 min) [C], so 60 s has a 3.5× margin |
 | **Edge sample period** | One frame per substep: 1 s sim at ×1, 60 s sim at ×60 and above |
 | **DGA sample period** | 1 h sim [D] |
 
-### 3.2 Tiered seed (your Q7 refinement, adapted)
+### 3.2 Tiered seed
 
 At boot the **real simulator runs through the real ingest + twin core** in fast-forward over 30 simulated days. Only storage resolution differs by age. Seeded alarms, HI snapshots and DGA classes are therefore genuine outputs, not fabricated rows.
 
@@ -184,9 +185,9 @@ At boot the **real simulator runs through the real ingest + twin core** in fast-
 | DGA, all 30 d | 1 h | raw | 720 |
 | Health snapshots | every 15 sim-min | raw | 2,880 |
 
-[revised 28 Nov, see DECISIONS.md] **Totals:** `telemetry_15m` = **2,880 or 2,881** rows depending on t0 alignment, plus the open bucket: frames are stamped at step end, so the seed covers (t0−30 d, t0]; when t0 is on minute 14/29/44/59 that is exactly 2,880 full buckets, otherwise the first bucket is partial and the frame at t0 sits in the open bucket that the live run continues (2,881). Tests assert invariants, not the count: buckets contiguous, Σ n = edge frames through the core, the t0 frame in the open bucket; the first live frame is t0 + dt with seq = last seed seq + 1. The last 24 h has rollups too. Raw edge `telemetry` = **4,980** rows. Edge frames through ingest + core ≈ **46,740** (43,140 at 60 s + 3,600 at 1 s).
+**Totals:** `telemetry_15m` = **2,880 or 2,881** rows depending on t0 alignment, plus the open bucket: frames are stamped at step end, so the seed covers (t0−30 d, t0]; when t0 is on minute 14/29/44/59 that is exactly 2,880 full buckets, otherwise the first bucket is partial and the frame at t0 sits in the open bucket that the live run continues (2,881). Tests assert invariants, not the count: buckets contiguous, Σ n = edge frames through the core, the t0 frame in the open bucket; the first live frame is t0 + dt with seq = last seed seq + 1. The last 24 h has rollups too. Raw edge `telemetry` = **4,980** rows. Edge frames through ingest + core ≈ **46,740** (43,140 at 60 s + 3,600 at 1 s).
 
-**Seed rules [revised 28 Nov, see DECISIONS.md]:**
+**Seed rules:**
 - **Seed watermark.** `W_edge` = the last edge `seq` of the rollup-only tier, `W_dga` = 0, persisted in `ingest_watermark`. Ingest treats seq ≤ W as a duplicate without touching the DB (§7.2), so replaying the whole seeded stream is a no-op.
 - **Seed rollups** are built in memory with the same pure merge function as the live path, then written once per bucket.
 - **No `checkStale` during the seed.** The seed has no outages; "never applied" would otherwise raise COMMS.STALE at day −30. Stale checking starts on the first live tick.
@@ -194,19 +195,19 @@ At boot the **real simulator runs through the real ingest + twin core** in fast-
 - **Seed events never enter the SSE ring.** Seed history is read via REST.
 - **Seed acknowledgement.** At the end of the seed, every open seeded alarm in RTN_UNACK is acknowledged with actor `seed` (`acked_by = 'seed'`, `acked_at` = seed end), written as a normal `alarm_events` transition, never as `operator`. An alarm still ACTIVE at t0 is left active.
 
-**What I changed from your proposal and why:**
+**Design choices and why:**
 - **15-min buckets store min/max, not just a sample.** A 15-min average would erase a 6-minute hot-spot spike. Max is what matters for ageing and alarms.
 - **The 1-s last hour is computed physics, not interpolation.** It is re-simulated at a 1-s step, which is valid because dt ≪ τw/2. It is not upsampled from minute data.
 - **Older history stays at 1-min physics resolution in the computation.** Thermal time constants are minutes to hours, so finer steps add nothing there.
 
-**Budget:** compute + insert ≤ **200 ms**, logged at boot as `seed_ms`. Basis: 46,800 thermal steps took 36 ms in pure Python [✓ calc]. JS is faster, and ~7,900 telemetry + ~3,600 other rows go in one prepared-statement transaction. **If over budget [revised 28 Nov, see DECISIONS.md]:** relax the budget to ≤ 1 s with a logged reason; measured 1.0–1.1 s, so ≤ **1.5 s** [revised 28 Nov, user decision]. Do **not** cut history: evaluating alarms only for the last 7 days would drop the day −21 overload alarms that the P5 seed check and the P7 playback demo need.
+**Budget:** compute + insert ≤ **200 ms**, logged at boot as `seed_ms`. Basis: 46,800 thermal steps took 36 ms in pure Python [✓ calc]. JS is faster, and ~7,900 telemetry + ~3,600 other rows go in one prepared-statement transaction. **If over budget:** relax the budget to ≤ **1.5 s** with a logged reason (measured 1.0–1.1 s). Do **not** cut history: evaluating alarms only for the last 7 days would drop the day −21 overload alarms that the P5 seed check and the P7 playback check need.
 
 **Seeded incidents** (so history and playback have something to show):
-Incident times are **site-local (IST) clock times** on the local calendar day N days before t0's local date [revised 28 Nov, see DECISIONS.md].
+Incident times are **site-local (IST) clock times** on the local calendar day N days before t0's local date.
 1. **Day −21, local 18:00–21:00:** overload 1.40 pu. Raises hot-spot info/warning/alarm, then clears.
-2. **Day −12, local 02:00–08:00 (6 h) [revised 28 Nov, see DECISIONS.md]:** PD activity burst ×4 baseline. Raises a PD warning and a small H₂ rise that stays in band L1.
+2. **Day −12, local 02:00–08:00 (6 h):** PD activity burst ×4 baseline. Raises a PD warning and a small H₂ rise that stays in band L1.
 
-**Persistence caveat [revised 28 Nov, see DECISIONS.md]:** Render's free disk is ephemeral. On restart the seed regenerates **identically for the same t0**; the PRNG streams are identical regardless of t0, but the diurnal load and ambient phase follow t0's time of day. Operator acks and injected scenarios are lost. Stated in the README.
+**Persistence caveat:** Render's free disk is ephemeral. On restart the seed regenerates **identically for the same t0**; the PRNG streams are identical regardless of t0, but the diurnal load and ambient phase follow t0's time of day. Operator acks and injected scenarios are lost. Stated in the README.
 
 ---
 
@@ -227,7 +228,7 @@ K = S / S_ONAF   (winding gradient always referenced to ONAF rating)
 Explicit Euler, dt ≤ 60 s.  Initialise at steady state for the first sample.
 ```
 
-**Two-stage simplification [D]:** the oil equation uses the **active cooling stage** (ONAN: S_stage = 60 MVA, τo = 210 min; ONAF: S_stage = 100 MVA, τo = 150 min). The winding-gradient terms always use K against 100 MVA, because internal oil flow is "ON" in both stages. This keeps a fan failure acting on the oil side, as it does physically. My first draft scaled the winding gradient too, which made the hot spot jump by 24 K in 15 min. That was rejected as unphysical. It's a good AI_NOTE "overruled" candidate.
+**Two-stage simplification [D]:** the oil equation uses the **active cooling stage** (ONAN: S_stage = 60 MVA, τo = 210 min; ONAF: S_stage = 100 MVA, τo = 150 min). The winding-gradient terms always use K against 100 MVA, because internal oil flow is "ON" in both stages. This keeps a fan failure acting on the oil side, as it does physically. An earlier draft also scaled the winding gradient, which made the hot spot jump by 24 K in 15 min. That was rejected as unphysical.
 
 **Parameters** (`config/tx-01.json`):
 
@@ -246,18 +247,18 @@ Explicit Euler, dt ≤ 60 s.  Initialise at steady state for the first sample.
 
 **Numbers that become unit tests** (twin parameters, ONAF, θa = 30 °C unless noted) [✓ calc]:
 
-**Test conventions [revised 28 Nov, independent re-implementation]:** physics step dt = 60 s; every run starts from the steady state at its initial conditions; a **crossing time** is the end time of the first step at which θh ≥ threshold. **Independent cross-check:** `tools/verify_thermal.py` (pure-stdlib Python, written separately from the TS implementation) reproduces every value in this table. The §4.2 V and DP values and the §4.3 derate figures were also cross-checked independently (28 Nov). Run it with `python3 tools/verify_thermal.py`.
+**Test conventions:** physics step dt = 60 s; every run starts from the steady state at its initial conditions; a **crossing time** is the end time of the first step at which θh ≥ threshold. **Independent cross-check:** `tools/verify_thermal.py` (pure-stdlib Python, written separately from the TS implementation) reproduces every value in this table. The §4.2 V and DP values and the §4.3 derate figures were also cross-checked independently. Run it with `python3 tools/verify_thermal.py`.
 
 | Case | Expected |
 |---|---|
 | Steady K = 0.8 / 1.0 / 1.3 | θo 68.7 / 82.0 / 105.4 °C, θh 88.2 / 108.0 / 142.0 °C |
 | Step 0.8 → 1.3 pu, 120 min | θh crosses 98 °C at 5 min, 110 at 12, 120 at 22. Ends at 138.1 °C (θo 98.1) |
-| Normal Nov day (load profile §5, A3) [revised 28 Nov, independent re-implementation] | Peak θh: twin, fans always on **88.7 °C**; twin with the 65/50 °C fan controller **93.4 °C**; plant (measured, noise-free) with the controller **95.5 °C** → **zero thermal alarms** in all three |
-| Overload 1.40 pu from 18:00 (A3 ambient) [revised 28 Nov, independent re-implementation] | 98 °C @ **12** min, 110 @ **19**, 120 @ **30**, 140 @ **146** min. Conditions: twin params, ONAF throughout, initial steady state at K(18:00) = 0.602 pu and θa = 21.95 °C, A3 ambient varying during the run, dt = 60 s. Tolerance ±1 min for 98/110/120; **±3 min for 140 °C**: the crossing is near-asymptotic and ill-conditioned (dt = 1 s gives 147.8 min) |
-| Plant-vs-twin residual, healthy [revised 28 Nov, independent re-implementation] | ≤ 3.5 K steady across 40–150 MVA. **≤ 3.5 K throughout an 8 h 0.8→1.4 pu step (transient and steady)**, which keeps 2× margin to the 7 K `COOL.RESIDUAL` threshold |
-| Fan failure at 85 MVA, 18 °C [revised 28 Nov, independent re-implementation] | Residual 7.1 K @ 15 min, 19.7 @ 60, 40.6 @ 240. Measured θh 121.5 °C @ 4 h. **Plant steady 127.0 °C** (twin ONAN model predicts 124.6) |
+| Normal Nov day (load profile §5, A3) | Peak θh: twin, fans always on **88.7 °C**; twin with the 65/50 °C fan controller **93.4 °C**; plant (measured, noise-free) with the controller **95.5 °C** → **zero thermal alarms** in all three |
+| Overload 1.40 pu from 18:00 (A3 ambient) | 98 °C @ **12** min, 110 @ **19**, 120 @ **30**, 140 @ **146** min. Conditions: twin params, ONAF throughout, initial steady state at K(18:00) = 0.602 pu and θa = 21.95 °C, A3 ambient varying during the run, dt = 60 s. Tolerance ±1 min for 98/110/120; **±3 min for 140 °C**: the crossing is near-asymptotic and ill-conditioned (dt = 1 s gives 147.8 min) |
+| Plant-vs-twin residual, healthy | ≤ 3.5 K steady across 40–150 MVA. **≤ 3.5 K throughout an 8 h 0.8→1.4 pu step (transient and steady)**, which keeps 2× margin to the 7 K `COOL.RESIDUAL` threshold |
+| Fan failure at 85 MVA, 18 °C | Residual 7.1 K @ 15 min, 19.7 @ 60, 40.6 @ 240. Measured θh 121.5 °C @ 4 h. **Plant steady 127.0 °C** (twin ONAN model predicts 124.6) |
 
-**Step-size invariance [revised 28 Nov, independent re-implementation]:** 1 h at dt = 1 s vs dt = 60 s agrees within 0.3 K on the documented cases above, and within 0.5 K across the operating envelope (load step 0–1.5 pu, θa −10…45 °C, either stage). Extreme 0 → 2.0 pu steps reach 0.63 K: explicit-Euler error grows with step size, but stays well below any alarm deadband (2 K).
+**Step-size invariance:** 1 h at dt = 1 s vs dt = 60 s agrees within 0.3 K on the documented cases above, and within 0.5 K across the operating envelope (load step 0–1.5 pu, θa −10…45 °C, either stage). Extreme 0 → 2.0 pu steps reach 0.63 K: explicit-Euler error grows with step size, but stays well below any alarm deadband (2 K).
 
 ### 4.2 Ageing, loss of life, remaining life, DP
 
@@ -271,7 +272,7 @@ DP_est = 1 / (1/1000 + k·L),  k = (1/200 − 1/1000)/180,000   [D] illustrative
 
 - **θh source:** the fibre-optic measurement when its quality is good. Otherwise the **model value acts as a virtual sensor**, and the KPI shows "(model)".
 - Worked V [✓ calc]: 92 °C → 0.50, 98 → 1.0, 104 → 2.0, 110 → 4.0, **120 → 12.7** (not "~10"), 140 → 128.
-- DP mapping [✓ calc]: 0 % → 1000, 20 % → 556, 28 % (boot) → ≈ 472, 50 % → 333, 100 % → 200. Labelled "illustrative" in the UI. DP is a lab measurement, and this mapping only connects your tutorial's DP 1000 → 200 framing to L.
+- DP mapping [✓ calc]: 0 % → 1000, 20 % → 556, 28 % (boot) → ≈ 472, 50 % → 333, 100 % → 200. Labelled "illustrative" in the UI. DP is a lab measurement, and this mapping only connects the tutorial's DP 1000 → 200 framing (§13) to L.
 - The KPI tile shows the **24 h equivalent ageing** ("3.1 h consumed in last 24 h"). A RUL extrapolated from November's low V would be meaningless (hundreds of years), so the nominal figure is shown instead.
 
 ### 4.3 Forecast and derate recommendation (load guide)
@@ -285,7 +286,7 @@ DP_est = 1 / (1/1000 + k·L),  k = (1/200 − 1/1000)/180,000   [D] illustrative
 - `C_bg` (ppm): H₂ 30, CH₄ 20, C₂H₆ 25, C₂H₄ 10, C₂H₂ 0.3, CO 300, CO₂ 3000. `λ = 1/60 day⁻¹` (free-breathing loss) [D].
 - `f_g(θh)`: a small thermal term for CH₄/C₂H₆/C₂H₄/CO/CO₂, active when θh > 90 °C.
 - `F_g(t)`: the scenario fault generation (§5).
-- Measurement noise: ±3 % relative, plus a 0.1 ppm absolute floor for C₂H₂. [revised 28 Nov, see DECISIONS.md: read as ±2σ, so σ = 1.5 % of the value, C₂H₂ floor σ = 0.05 ppm (`sim.noise`)]
+- Measurement noise: ±3 % relative, plus a 0.1 ppm absolute floor for C₂H₂, read as ±2σ: σ = 1.5 % of the value, C₂H₂ floor σ = 0.05 ppm (`sim.noise`).
 
 **Detection — level bands** (score 4/3/2/1) [V] arXiv 2504.15310:
 
@@ -297,7 +298,7 @@ DP_est = 1 / (1/1000 + k·L),  k = (1/200 − 1/1000)/180,000   [D] illustrative
 | C₂H₄ | < 50 | 50–100 | 100–150 | > 150 |
 | C₂H₂ | < 1 | 1–2 | 2–3 | > 3 |
 
-**Detection — rates [D]:** each gas's slope (ppm/day) is the **least-squares fit over the last 24 h** (≥ 12 samples [revised 28 Nov, OLS cold-start fix, see DECISIONS.md]), not the difference between consecutive samples. That way 3 % noise cannot trip a rate alarm. Rate limits (ppm/day): H₂ 10, CH₄ 8, C₂H₆ 8, C₂H₄ 5, CO 50. **C₂H₂ is special:** any rise ≥ 1 ppm between consecutive samples, or > 3 ppm absolute, is high priority.
+**Detection — rates [D]:** each gas's slope (ppm/day) is the **least-squares fit over the last 24 h** (≥ 12 samples), not the difference between consecutive samples. That way 3 % noise cannot trip a rate alarm. Rate limits (ppm/day): H₂ 10, CH₄ 8, C₂H₆ 8, C₂H₄ 5, CO 50. **C₂H₂ is special:** any rise ≥ 1 ppm between consecutive samples, or > 3 ppm absolute, is high priority.
 
 **IEEE C57.104-2019-style status [C]** (the published Tables 1–4 weren't retrievable, so bands L1/L3 act as proxies for Tables 1/2):
 - **Status 1:** all gases in L1 and no rate exceedance.
@@ -336,12 +337,12 @@ The rule classifier and the polygons agreed on **200,000 / 200,000** random poin
 1. **Normal-threshold gate (IEC 60599 principle: interpret only abnormal DGA) [C/D].** Duval runs only when status ≥ 2, or a rate exceedance exists, **and** `s ≥ 10 ppm`. Without the gate, the healthy background (CH₄ 20, C₂H₄ 10, C₂H₂ 0.3) classifies as **T2** [✓ calc]. That is a false diagnosis, and it shows why the triangle has no normal zone.
 2. **Incremental Duval [C/D].** Once detection opens an episode, classify the **increase since onset** (gases minus the 7-day median before onset). This stops the background masking an early T1. The UI shows the incremental point and its trajectory, and the cumulative point as a hollow marker.
 
-**Paper involvement:** CO₂/CO < 3 together with rising CO → reason code `PAPER_INVOLVED` [C]. The ratio uses incremental values (gas minus the pre-onset baseline) while a DGA episode is open, and cumulative values otherwise. "Rising CO" = 24 h OLS slope of CO > 10 ppm/day (≥ 12 samples) [revised 28 Nov, see DECISIONS.md].
+**Paper involvement:** CO₂/CO < 3 together with rising CO → reason code `PAPER_INVOLVED` [C]. The ratio uses incremental values (gas minus the pre-onset baseline) while a DGA episode is open, and cumulative values otherwise. "Rising CO" = 24 h OLS slope of CO > 10 ppm/day (≥ 12 samples).
 
 ### 4.5 Partial discharge
 
 - **Simulation [D]:** per-minute max apparent charge, log-normal with median 20 pC and σ = 0.4. Pulse rate ~5 pps. Occasional noise bursts.
-- **Baseline:** median of the 1-h means over seeded days −30…−23, learned **inside the seed at t0−23 d** and set from then on, so the day −12 incident is evaluated [revised 28 Nov, see DECISIONS.md]. Before that the HI PD factor is "no data" (HI restricted). The baseline is **learned, not configured**: online PD can't be calibrated to absolute pC in the field, so alarming is trend-based.
+- **Baseline:** median of the 1-h means over seeded days −30…−23, learned **inside the seed at t0−23 d** and set from then on, so the day −12 incident is evaluated. Before that the HI PD factor is "no data" (HI restricted). The baseline is **learned, not configured**: online PD can't be calibrated to absolute pC in the field, so alarming is trend-based.
 - **Ratio:** `ρ = mean_1h(pd_max) / baseline`.
 - **Rules [D]:** warning ρ ≥ 2 for 30 min. Alarm ρ ≥ 5 for 30 min (≈ 100 pC, consistent with RM's "PD > 100 pC" example).
 - **Correlation:** a finding `PD_CONFIRMED_BY_H2` is raised when PD ≥ warning **and** the H₂ slope exceeds its rate limit.
@@ -351,12 +352,12 @@ The rule classifier and the polygons agreed on **200,000 / 200,000** random poin
 | Check | Rule [D] | Effect |
 |---|---|---|
 | Range | Outside physical bounds (§6.2) | Reading rejected at validation, counter++ |
-| Spike | \|θ − θref\| > 5 K × max(1, dtMin), θref = last non-spike sample; re-baseline after 5 consecutive spikes [revised 28 Nov, see DECISIONS.md] | Quality bit `SPIKE`. Value not used for alarms |
+| Spike | \|θ − θref\| > 5 K × max(1, dtMin), θref = last non-spike sample; re-baseline after 5 consecutive spikes | Quality bit `SPIKE`. Value not used for alarms |
 | Stuck | Zero variance over ≥ 30 consecutive samples **and** load changed > 0.1 pu over that run | `STUCK` → sensor-fault alarm (slate) |
 | Stale | No applied frame for > max(3 × period_sim, (2 s + 2 s) × speed) | Comms alarm (slate). HI → **restricted** |
-| Unscored [revised 28 Nov, see DECISIONS.md] | Late row (§7.2): never passed through the stateful spike/stuck detectors | Quality bit `UNSCORED` (4). Not "good" |
+| Unscored | Late row (§7.2): never passed through the stateful spike/stuck detectors | Quality bit `UNSCORED` (4). Not "good" |
 
-Edge thresholds: 4 s at ×1, 240 s at ×60, 4 h at ×3600, so a 20-min outage goes stale only at ×60 or below (outage demos and tests run at ×60). The stale threshold is floored by **wall-clock transport latency scaled by speed**. Otherwise at ×3600 the 2 s reorder window (= 2 sim-hours) would make every device look stale. Time acceleration interacts with network tolerances, and this is a good interview point.
+Edge thresholds: 4 s at ×1, 240 s at ×60, 4 h at ×3600, so a 20-min outage goes stale only at ×60 or below (outage demos and tests run at ×60). The stale threshold is floored by **wall-clock transport latency scaled by speed**. Otherwise at ×3600 the 2 s reorder window (= 2 sim-hours) would make every device look stale. Time acceleration interacts with network tolerances.
 
 ### 4.7 Health index
 
@@ -376,7 +377,7 @@ HI     = min(HI_raw, 30)  if any s_j = 0                     [D] worst-case cap 
 restricted = any input stale or quality-bad                  [V] CIGRE TB 858 "restricted"
 ```
 
-[revised 28 Nov, see DECISIONS.md] A factor with no data ever is left out of both sums (and sets `restricted`); the cap applies to the known factors. HI is rounded to 1 decimal **before** the band is taken. "C₂H₂ > L4 and rising" = 24 h OLS slope > `dga.c2h2RisingPpmPerDay` (0.25). `COOL.RESIDUAL`, `THERM.TO`, `COMMS.*` and `SENSOR.*` don't change the score: a residual alarm changes the thermal finding's cause to `COOLING_DEGRADED`, `PD_CONFIRMED_BY_H2` adds evidence and cause `DIELECTRIC_ACTIVITY` to the PD finding, and comms/sensor alarms set `restricted`.
+A factor with no data ever is left out of both sums (and sets `restricted`); the cap applies to the known factors. HI is rounded to 1 decimal **before** the band is taken. "C₂H₂ > L4 and rising" = 24 h OLS slope > `dga.c2h2RisingPpmPerDay` (0.25). `COOL.RESIDUAL`, `THERM.TO`, `COMMS.*` and `SENSOR.*` don't change the score: a residual alarm changes the thermal finding's cause to `COOLING_DEGRADED`, `PD_CONFIRMED_BY_H2` adds evidence and cause `DIELECTRIC_ACTIVITY` to the PD finding, and comms/sensor alarms set `restricted`.
 
 - **Boot value:** all 4s except life (28 % → 3). HI = 100·138/144 = **95.8 → "Very Good"** [✓ calc].
 - **Bands [C], low confidence:**
@@ -423,7 +424,7 @@ stateDiagram-v2
   ACTIVE_ACK --> ACTIVE_ACK: DEESCALATE (ack state unchanged)
 ```
 
-**Timing convention [revised 28 Nov, see DECISIONS.md]:** the on-timer starts at the first true sample's timestamp, any false sample resets it, and the alarm fires at the first sample with `ts − tFirstTrue ≥ delay` (min delays in sim time; sample delays count that rule's own samples). The off-timer works the same way on `value < setpoint − deadband` (abs: `sp − amount`; rel: `sp·(1 − amount/100)`, strict). A gap longer than the stream's stale threshold (§4.6), a `null` value or a quality-flagged input resets the timers; active instances hold. Ladders may skip levels, and de-escalation goes straight to the highest rung still held without changing the ack state. `info` is an ISA alert and is excluded from the alarm-rate budget below.
+**Timing convention:** the on-timer starts at the first true sample's timestamp, any false sample resets it, and the alarm fires at the first sample with `ts − tFirstTrue ≥ delay` (min delays in sim time; sample delays count that rule's own samples). The off-timer works the same way on `value < setpoint − deadband` (abs: `sp − amount`; rel: `sp·(1 − amount/100)`, strict). A gap longer than the stream's stale threshold (§4.6), a `null` value or a quality-flagged input resets the timers; active instances hold. Ladders may skip levels, and de-escalation goes straight to the highest rung still held without changing the ack state. `info` is an ISA alert and is excluded from the alarm-rate budget below.
 
 - **Deduplication:** one instance per (asset, ruleId), enforced by a partial unique index. Repeats increment `count` and update `peak_value`. Escalation (e.g. warning → alarm) **re-arms unacknowledged**. De-escalation happens only after value < lower setpoint − deadband for the off-delay.
 - Rules are evaluated **only on applied (in-order) data**. Buffered backfill can raise alarms flagged `retrospective: true` (shown, not "fresh"). Late frames never raise alarms (§7).
@@ -446,7 +447,7 @@ stateDiagram-v2
 | `THERM.TO` | θo | warning > 95 · alarm > 105 · critical > 115 °C | 2 K / 5 / 5 | IEC 60076-7 [C] |
 | `LOAD.OVER` | K | info > 1.0 · alarm > 1.3 pu | 0.03 / 5 / 5 | [D] |
 | `COOL.RESIDUAL` | r > 7 K | alarm | 2 K / **30 min** / 15 | [D]. Healthy r ≤ 3.5 K [✓ calc] |
-| `DGA.STATUS` | status | warning = 2 · alarm = 3 | — / 1 sample / **6 samples** [revised 28 Nov, see DECISIONS.md] | IEEE C57.104-2019 logic [C] |
+| `DGA.STATUS` | status | warning = 2 · alarm = 3 | — / 1 sample / **6 samples** | IEEE C57.104-2019 logic [C] |
 | `DGA.RATE.<gas>` | OLS slope > limit | warning | 10 % / 2 samples / 3 | [D] |
 | `DGA.C2H2` | Δ ≥ 1 ppm or > 3 ppm | critical | — / 1 sample / 6 | IEEE C57.104 emphasis [C]. RM rate alert |
 | `PD.LEVEL` | ρ | warning ≥ 2 · alarm ≥ 5 | 0.3 / 30 / 30 | [D]. RM "PD > 100 pC" |
@@ -466,7 +467,7 @@ interface AlarmExplanation {
 }
 ```
 
-**Alarm-rate target** (ISA-18.2 benchmarks, Emerson): normal operation → **0 alarms** (info alerts are reported separately: "0 alarms, n info alerts"). Each scenario → ≤ 6 alarms (raises + escalations of warning severity and above), none chattering. This is asserted in tests [revised 28 Nov, see DECISIONS.md].
+**Alarm-rate target** (ISA-18.2 benchmarks, Emerson): normal operation → **0 alarms** (info alerts are reported separately: "0 alarms, n info alerts"). Each scenario → ≤ 6 alarms (raises + escalations of warning severity and above), none chattering. This is asserted in tests.
 
 ---
 
@@ -478,10 +479,10 @@ interface AlarmExplanation {
 
 | Scenario (preset) | Plant change | Severity slider | Expected twin response |
 |---|---|---|---|
-| `OVERLOAD` | Load override K = 1.2–1.5 pu for 2–6 h | K, duration | `THERM.HS` info → alarm in ~30 min (§4.1, plus the 5-min on-delay → alarm at ~35 min) [✓ calc] [revised 28 Nov, independent re-implementation], `LOAD.OVER`, V ≫ 1, LoL step, derate recommendation |
+| `OVERLOAD` | Load override K = 1.2–1.5 pu for 2–6 h | K, duration | `THERM.HS` info → alarm in ~30 min (§4.1, plus the 5-min on-delay → alarm at ~35 min) [✓ calc], `LOAD.OVER`, V ≫ 1, LoL step, derate recommendation |
 | `COOLING_DEGRADATION` | Forced-air effect lost 50–100 %: S_stage,ONAF → 100 − 40·sev MVA, τo blends to ONAN. `fan_cmd` still reads ON | sev 0.5–1.0 | `COOL.RESIDUAL` alarm ~45 min after onset at 85 MVA (residual > 7 K at 15 min + 30 min on-delay) [✓ calc]. Then `THERM.TO`/`THERM.HS`. Recommendation "derate to 0.77 pu" |
-| `THERMAL_FAULT` | Gas generation in stages: stage 1 ratio CH₄:C₂H₄:C₂H₂ = 85:13:2 → stage 2 60:38:2 → stage 3 25:72:3 (each verified in-zone [✓ calc]). Stage timing: stage 1 = 1.0 d, stage 2 = 0.75 d, stage 3 until cleared. Optional CO rise (paper) [revised 28 Nov, see DECISIONS.md] | rate: 15–20 ppm/day (default 20) [revised 28 Nov, see DECISIONS.md] | `DGA.RATE.*` → `DGA.STATUS` 2 → 3. Incremental Duval **T1 → T2 → T3**, T2 at day **1.42**, T3 at day **3.79** (noise-free, first hourly sample after the analytic crossings at h 33.2 and 90.5) [revised 28 Nov, see DECISIONS.md]. HI Very Good → Poor with codes |
-| `ARCING` | Over 6 h: C₂H₂ +10–50 ppm, H₂ +50–200, ratio 15:30:55 (D2 [✓ calc]) | magnitude | `DGA.C2H2` critical and Status 3 at the first sample after onset (detection). Gated Duval **D2 at the second sample (+2 h)**, because of the 2-sample gate on-delay (diagnosis follows, IEC 60599). DGA factor = 0 → **HI capped ≤ 30** (Very Poor) by +2 h [revised 28 Nov, see DECISIONS.md] |
+| `THERMAL_FAULT` | Gas generation in stages: stage 1 ratio CH₄:C₂H₄:C₂H₂ = 85:13:2 → stage 2 60:38:2 → stage 3 25:72:3 (each verified in-zone [✓ calc]). Stage timing: stage 1 = 1.0 d, stage 2 = 0.75 d, stage 3 until cleared. Optional CO rise (paper) | rate: 15–20 ppm/day (default 20) | `DGA.RATE.*` → `DGA.STATUS` 2 → 3. Incremental Duval **T1 → T2 → T3**, T2 at day **1.42**, T3 at day **3.79** (noise-free, first hourly sample after the analytic crossings at h 33.2 and 90.5). HI Very Good → Poor with codes |
+| `ARCING` | Over 6 h: C₂H₂ +10–50 ppm, H₂ +50–200, ratio 15:30:55 (D2 [✓ calc]) | magnitude | `DGA.C2H2` critical and Status 3 at the first sample after onset (detection). Gated Duval **D2 at the second sample (+2 h)**, because of the 2-sample gate on-delay (diagnosis follows, IEC 60599). DGA factor = 0 → **HI capped ≤ 30** (Very Poor) by +2 h |
 | `PD_ACTIVITY` | PD median ×2–10, pulse rate ×5, H₂ +1–5 ppm/day | multiplier | `PD.LEVEL` warn → alarm. `PD_CONFIRMED_BY_H2`. Duval **PD** once increments accumulate |
 | `SENSOR_STUCK` | FO hot-spot channel frozen at its last value | — | `SENSOR.hotspot_fo` (slate). Ageing falls back to the model. HI restricted. **No** asset alarm |
 
@@ -554,7 +555,7 @@ CREATE TABLE telemetry (
   pd_max_pc REAL, pd_rate_pps REAL,
   hotspot_model_c REAL, top_oil_model_c REAL, residual_k REAL,   -- NULL for late frames
   ageing_v REAL, lol_h REAL,
-  quality INTEGER NOT NULL DEFAULT 0,       -- bitmask: SPIKE 1|STUCK 2|UNSCORED 4 (late rows) [revised 28 Nov]
+  quality INTEGER NOT NULL DEFAULT 0,       -- bitmask: SPIKE 1|STUCK 2|UNSCORED 4 (late rows)
   arrival TEXT NOT NULL DEFAULT 'in_order', -- in_order | buffered | late
   ingested_wall INTEGER NOT NULL,
   PRIMARY KEY (asset_id, ts)
@@ -563,7 +564,7 @@ CREATE UNIQUE INDEX ux_telemetry_seq ON telemetry(device_id, seq);   -- idempote
 
 CREATE TABLE telemetry_15m (                -- rollup; merged incrementally
   asset_id TEXT NOT NULL, bucket_ts INTEGER NOT NULL, n INTEGER NOT NULL,
-  n_model INTEGER NOT NULL,                 -- rows with model columns (late rows excluded) [revised 28 Nov]
+  n_model INTEGER NOT NULL,                 -- rows with model columns (late rows excluded)
   load_avg REAL, load_max REAL, ambient_avg REAL,
   top_oil_avg REAL, top_oil_max REAL,
   hs_fo_avg REAL, hs_fo_min REAL, hs_fo_max REAL,
@@ -602,10 +603,10 @@ CREATE INDEX ix_alarm_time ON alarms(asset_id, raised_at);
 CREATE TABLE alarm_events (                 -- audit trail of every transition
   id INTEGER PRIMARY KEY, alarm_id INTEGER NOT NULL REFERENCES alarms(id),
   ts INTEGER NOT NULL, from_state TEXT, to_state TEXT NOT NULL,
-  severity TEXT NOT NULL, value REAL, actor TEXT NOT NULL   -- 'engine' | 'operator' | 'seed' [revised 28 Nov]
+  severity TEXT NOT NULL, value REAL, actor TEXT NOT NULL   -- 'engine' | 'operator' | 'seed'
 );
 
-CREATE TABLE ingest_watermark (             -- seed watermark: every seq ≤ seq is stored [revised 28 Nov]
+CREATE TABLE ingest_watermark (             -- seed watermark: every seq ≤ seq is stored
   device_id TEXT PRIMARY KEY, seq INTEGER NOT NULL
 );
 
@@ -621,9 +622,9 @@ CREATE TABLE control_actions (
 ```
 
 **Write path per frame** (inside the tick transaction):
-0. [revised 28 Nov] If `seq ≤ ingest_watermark(device)`, it is a duplicate: no DB write.
+0. If `seq ≤ ingest_watermark(device)`, it is a duplicate: no DB write.
 1. `INSERT … ON CONFLICT DO NOTHING`.
-2. If `changes() = 1`, merge into the `telemetry_15m` bucket: `avg' = (avg·n + x)/(n+1)`, `min`/`max`, `n+1`. [revised 28 Nov] Measured columns use `n`. Model-derived columns (`hs_model_*`, `residual_max`, `ageing_v_avg`, `lol_h_end`) use `n_model` and skip NULLs, so late rows never bias them. One pure merge function serves the live path and the seed's in-memory rollup.
+2. If `changes() = 1`, merge into the `telemetry_15m` bucket: `avg' = (avg·n + x)/(n+1)`, `min`/`max`, `n+1`. Measured columns use `n`. Model-derived columns (`hs_model_*`, `residual_max`, `ageing_v_avg`, `lol_h_end`) use `n_model` and skip NULLs, so late rows never bias them. One pure merge function serves the live path and the seed's in-memory rollup.
 
 Because the rollup only advances when the raw insert actually happened, **replaying the same frame is a no-op end to end**.
 
@@ -632,19 +633,19 @@ Because the rollup only advances when the raw insert actually happened, **replay
 | Method & path | Purpose | Notes |
 |---|---|---|
 | `GET /healthz` | Liveness for Render | `{ ok, simTs, speed, seedMs, uptimeS }` |
-| `GET /asset` | Nameplate, config, rule catalogue, standard refs | Drives labels and threshold lines. [revised 28 Nov] Also `sources: { [configPath]: 'verified'\|'check'\|'design' }` (the src tags `loadConfig` strips) for the UI's `Check` tags, and `t0` |
-| `GET /state` | Current snapshot (same shape as the SSE `snapshot` event) | Used on load and resync. [revised 28 Nov] Built by the same function as `snapshot` (tested equal); also carries `forecast`, `pd` and `ageing.eq24h_h` (§6.5) |
-| `GET /telemetry?from&to&channels=a,b&maxPoints=1500` | History | Server picks bucket ∈ {1 s, 5 s, 1 m, 5 m, 15 m, 1 h, 4 h} ≥ range/maxPoints. Buckets ≥ 15 m read `telemetry_15m`. [revised 28 Nov] Any range with `from` before the raw horizon (the fixed sim time t0−24 h) uses buckets ≥ 15 m. `min`/`max` are `null` where the rollup has no such column. Returns `{bucketMs, points:[{t, ch:{avg,min,max}}]}` |
-| `GET /dga?from&to` | DGA samples incl. Duval cumulative/incremental points | [revised 28 Nov] One DGA shape everywhere (this, `/playback/state`, SSE `dga`, `lastDga`): `{ ts, seq, ppm, tdcg, status, gated, zone, duvalCumulative, duvalIncremental, co2co, rates, arrival, episode, duvalUngatedZone }`. `episode` is not persisted (null here) |
+| `GET /asset` | Nameplate, config, rule catalogue, standard refs | Drives labels and threshold lines. Also `sources: { [configPath]: 'verified'\|'check'\|'design' }` (the src tags `loadConfig` strips) for the UI's `Check` tags, and `t0` |
+| `GET /state` | Current snapshot (same shape as the SSE `snapshot` event) | Used on load and resync. Built by the same function as `snapshot` (tested equal); also carries `forecast`, `pd` and `ageing.eq24h_h` (§6.5) |
+| `GET /telemetry?from&to&channels=a,b&maxPoints=1500` | History | Server picks bucket ∈ {1 s, 5 s, 1 m, 5 m, 15 m, 1 h, 4 h} ≥ range/maxPoints. Buckets ≥ 15 m read `telemetry_15m`. Any range with `from` before the raw horizon (the fixed sim time t0−24 h) uses buckets ≥ 15 m. `min`/`max` are `null` where the rollup has no such column. Returns `{bucketMs, points:[{t, ch:{avg,min,max}}]}` |
+| `GET /dga?from&to` | DGA samples incl. Duval cumulative/incremental points | One DGA shape everywhere (this, `/playback/state`, SSE `dga`, `lastDga`): `{ ts, seq, ppm, tdcg, status, gated, zone, duvalCumulative, duvalIncremental, co2co, rates, arrival, episode, duvalUngatedZone }`. `episode` is not persisted (null here) |
 | `GET /health-index?from&to` | HI snapshots | |
-| `GET /alarms?state=active\|all&from&to` | Alarm instances + explanation | Sorted: unack → severity → time. [revised 28 Nov] `active` = `state <> 'NORMAL'` (open instances, incl. RTN_UNACK) |
-| `POST /alarms/:id/ack` | `{ by?: string }` → 200 / 409 if already acked or not ackable (closed) / 404 | A 409 changes nothing, so retrying an ack is safe [revised 28 Nov, see DECISIONS.md] |
+| `GET /alarms?state=active\|all&from&to` | Alarm instances + explanation | Sorted: unack → severity → time. `active` = `state <> 'NORMAL'` (open instances, incl. RTN_UNACK) |
+| `POST /alarms/:id/ack` | `{ by?: string }` → 200 / 409 if already acked or not ackable (closed) / 404 | A 409 changes nothing, so retrying an ack is safe |
 | `GET /events?from&to` | Timeline markers: alarm transitions + scenarios + actions | For the playback scrubber |
-| `GET /playback/state?at=ts` | Reconstructed snapshot at `ts` | Nearest telemetry ≤ ts, latest HI ≤ ts, latest DGA ≤ ts, alarms active at ts (from `alarm_events`). [revised 28 Nov] An alarm is active at ts when its last `alarm_events` row ≤ ts is not NORMAL. Before the raw horizon, "telemetry" is the last complete 15-min rollup bucket ending ≤ ts (so nothing after ts leaks in), flagged `resolution: '15m'` (AI choice, for review). [revised 28 Nov, P7] "Latest" is by `(ts, id)`, not by id (retrospective flush events carry past sim timestamps). Each alarm is `{ id, ruleId, state, severity, raisedAt, retrospective, value }` (`value` = the latest event's value ≤ ts) with **no explanation**: the stored explanation is the latest one and would leak later values. Telemetry also carries `fan_cmd` (raw rows only; null in rollups) |
+| `GET /playback/state?at=ts` | Reconstructed snapshot at `ts` | Nearest telemetry ≤ ts, latest HI ≤ ts, latest DGA ≤ ts, alarms active at ts (from `alarm_events`). An alarm is active at ts when its last `alarm_events` row ≤ ts is not NORMAL. Before the raw horizon, "telemetry" is the last complete 15-min rollup bucket ending ≤ ts (so nothing after ts leaks in), flagged `resolution: '15m'`. "Latest" is by `(ts, id)`, not by id (retrospective flush events carry past sim timestamps). Each alarm is `{ id, ruleId, state, severity, raisedAt, retrospective, value }` (`value` = the latest event's value ≤ ts) with **no explanation**: the stored explanation is the latest one and would leak later values. Telemetry also carries `fan_cmd` (raw rows only; null in rollups) |
 | `POST /sim/clock` | `{ speed?: 1\|60\|600\|3600, paused?: boolean }` | |
 | `POST /sim/scenarios` | `{ type, severity, durationMin? }` → `{ id }` | 409 if the same type is already active |
 | `DELETE /sim/scenarios/:id` | Clear a fault | |
-| `GET /sim/chaos` | Current `{ settings, outage }` | [revised 28 Nov, P7] Same shape as the POST response, so the drawer shows the real settings after a page reload |
+| `GET /sim/chaos` | Current `{ settings, outage }` | Same shape as the POST response, so the drawer shows the real settings after a page reload |
 | `POST /sim/chaos` | `{ enabled, dupRate?, reorderRate?, lateRate?, outageMin? }` | |
 | `POST /control/actions` | `{ type: 'FANS_FORCE_ON'\|'DERATE'\|'CLEAR', targetPu? }` | The return path |
 | `GET /stats/ingest` | `{ accepted, duplicates, reordered, late, buffered, rejected, gaps }` | Shown in the drawer |
@@ -654,19 +655,19 @@ Because the rollup only advances when the raw insert actually happened, **replay
 ### 6.5 SSE stream: `GET /api/v1/stream`
 
 - `Content-Type: text/event-stream`. Each event has a monotonically increasing `id`. Heartbeat comment `: hb` every 15 s.
-- [revised 28 Nov, see DECISIONS.md] Ids are numeric and the counter starts at the **boot wall time in ms**, so an id from an earlier process is always below the new ring's minimum and gets `resync`. Seed events never enter the ring. The `snapshot` carries the latest ring id but is not itself stored in the ring; a replay (`Last-Event-ID` / `?since=`) sends only the missed events (AI choice, for review).
+- Ids are numeric and the counter starts at the **boot wall time in ms**, so an id from an earlier process is always below the new ring's minimum and gets `resync`. Seed events never enter the ring. The `snapshot` carries the latest ring id but is not itself stored in the ring; a replay (`Last-Event-ID` / `?since=`) sends only the missed events.
 - **Replay:** the server keeps a ring buffer of the last **600 events**. On reconnect with `Last-Event-ID`:
   - If the id is still buffered, the server replays everything after it.
   - Otherwise it sends `resync`, and the client refetches `GET /state` plus visible history.
-  - Browsers send `Last-Event-ID` automatically only on their *own* reconnects. After a manual reconnect, e.g. the client's watchdog/backoff reopen or a page reload, the client passes `?since=<id>`, which the server treats identically. [revised 28 Nov, P7] Playback does not reconnect: the stream stays open underneath (§9.5), so Return to Live only switches the view.
+  - Browsers send `Last-Event-ID` automatically only on their *own* reconnects. After a manual reconnect, e.g. the client's watchdog/backoff reopen or a page reload, the client passes `?since=<id>`, which the server treats identically. Playback does not reconnect: the stream stays open underneath (§9.5), so Return to Live only switches the view.
 
 | `event:` | When | Payload (abridged) |
 |---|---|---|
-| `snapshot` | On connect | `{ simTs, speed, paused, latest, model, ageing, forecast, pd, hi, activeAlarms[], lastDga, scenarios[], stats }` [revised 28 Nov] = `GET /state` |
-| `tick` | 1 Hz | `{ simTs, speed, latest:{…ch}, span:{hs_fo:{min,max}, load:{min,max}}, model:{hotspot_c, top_oil_c, residual_k}, ageing:{v, lol_h, lolPct, dp, eq24h_h}, forecast?:{to110Min?, to120Min?}, hiLite:{hi, band, restricted} }`. [revised 28 Nov] Also `paused`, `forecast.to140Min`, and `pd:{rho, baselinePc, mean1hPc, confirmedByH2}` (mean1hPc = ρ·baseline). `eq24h_h` = lol_h now − lol_h at (latest 15-min grid point − 24 h): the reference lookup is cached per grid interval, the subtraction is live; null without history. Ticks keep coming at 1 Hz while paused |
+| `snapshot` | On connect | `{ simTs, speed, paused, latest, model, ageing, forecast, pd, hi, activeAlarms[], lastDga, scenarios[], stats }` = `GET /state` |
+| `tick` | 1 Hz | `{ simTs, speed, latest:{…ch}, span:{hs_fo:{min,max}, load:{min,max}}, model:{hotspot_c, top_oil_c, residual_k}, ageing:{v, lol_h, lolPct, dp, eq24h_h}, forecast?:{to110Min?, to120Min?}, hiLite:{hi, band, restricted} }`. Also `paused`, `forecast.to140Min`, and `pd:{rho, baselinePc, mean1hPc, confirmedByH2}` (mean1hPc = ρ·baseline). `eq24h_h` = lol_h now − lol_h at (latest 15-min grid point − 24 h): the reference lookup is cached per grid interval, the subtraction is live; null without history. Ticks keep coming at 1 Hz while paused |
 | `alarm` | Any state change | Full alarm instance incl. explanation |
-| `health` | Every 15 sim-min, or when band or `restricted` changes [revised 28 Nov] (persisted as a snapshot too, so history and the gauge agree) | Full HI snapshot |
-| `dga` | New DGA sample applied | Sample + status + Duval. [revised 28 Nov] Same shape as a `GET /dga` row (§6.4) |
+| `health` | Every 15 sim-min, or when band or `restricted` changes (persisted as a snapshot too, so history and the gauge agree) | Full HI snapshot |
+| `dga` | New DGA sample applied | Sample + status + Duval. Same shape as a `GET /dga` row (§6.4) |
 | `scenario` / `action` | Start/stop, or control action | |
 | `clock` | Speed or pause change | |
 | `resync` | Replay gap too large | `{}` |
@@ -674,8 +675,6 @@ Because the rollup only advances when the raw insert actually happened, **replay
 ---
 
 ## 7. Ingestion correctness: late, duplicate, out-of-order
-
-This is a direct answer to JD screening question 3.
 
 ### 7.1 Principles
 
@@ -687,10 +686,10 @@ This is a direct answer to JD screening question 3.
 
 | Arrival | Detected by | Stored? | Applied to live model / alarms? | Counter |
 |---|---|---|---|---|
-| Duplicate | seq ≤ seed watermark, seq already in reorder buffer, or DB conflict [revised 28 Nov] | No (no-op) | No | `duplicates` |
+| Duplicate | seq ≤ seed watermark, seq already in reorder buffer, or DB conflict | No (no-op) | No | `duplicates` |
 | Small reorder (gap filled within 2 s wall) | seq > lastApplied, buffered until contiguous | Yes | **Yes, in seq order** | `reordered` |
-| Gap timeout (missing seq after 2 s, timed from the oldest held frame's arrival) | — | — | Skip the gap and continue. [revised 28 Nov] Across a gap > `maxStepSec` the model runs ⌈gap / maxStepSec⌉ substeps holding the **previous** frame's inputs, with the new frame's inputs on the final substep only; ageing integrates over the same substeps, the held ones at the held last good FO hot spot (model θh if that frame's FO quality was bad) [D, AI choice, for review] | `gaps` |
-| Late (seq ≤ lastApplied) | Classifier | Yes, `arrival='late'`, model columns NULL, quality bit `UNSCORED` [revised 28 Nov]. Rollup merged (measured columns only; `n_model` unchanged). Late DGA rows: raw ppm only, derived columns and `status` NULL, `gated = 0` | **No.** State already moved on. Never raises alarms | `late` |
+| Gap timeout (missing seq after 2 s, timed from the oldest held frame's arrival) | — | — | Skip the gap and continue. Across a gap > `maxStepSec` the model runs ⌈gap / maxStepSec⌉ substeps holding the **previous** frame's inputs, with the new frame's inputs on the final substep only; ageing integrates over the same substeps, the held ones at the held last good FO hot spot (model θh if that frame's FO quality was bad) [D] | `gaps` |
+| Late (seq ≤ lastApplied) | Classifier | Yes, `arrival='late'`, model columns NULL, quality bit `UNSCORED`. Rollup merged (measured columns only; `n_model` unchanged). Late DGA rows: raw ppm only, derived columns and `status` NULL, `gated = 0` | **No.** State already moved on. Never raises alarms | `late` |
 | Buffered flush after outage (`buffered:true`, seq > lastApplied) | Flag | Yes, `arrival='buffered'` | Yes, in order. Alarms raised get `retrospective=1` | `buffered` |
 
 **Reorder buffer — contiguous release:**
@@ -720,7 +719,7 @@ sequenceDiagram
   Note over C: live state untouched
 ```
 
-### 7.3 How this scales to "thousands of devices" (README / interview)
+### 7.3 How this scales to thousands of devices
 
 Same semantics, different plumbing:
 - MQTT/Kafka with at-least-once delivery, **partitioned by device ID** so per-device order is local.
@@ -737,7 +736,7 @@ The MVP implements the single-partition case of exactly this design.
 
 | Failure | Detection | Behaviour | Recovery |
 |---|---|---|---|
-| Render spins down or restarts | [revised 29 Nov] Cold start **43.8 s** measured on Render free (first request after 16 min idle → `/healthz` 200; Render shows its loading page meanwhile). Boot seed on Render: `seedMs` 15,506–18,482 (three boots). An open SSE stream does not keep the service awake (Render cut it at 15 min idle). Docker `--cpus=0.1 --memory=512m` emulation is pessimistic: 98–119 s to `/healthz` 200, `seed_ms` 80–99 s. The port opens only after the seed | Deterministic re-seed. Acks, user scenarios and actions lost | README note + demo video |
+| Render spins down or restarts | Cold start **43.8 s** measured on Render free (first request after 16 min idle → `/healthz` 200; Render shows its loading page meanwhile). Boot seed on Render: `seedMs` 15,506–18,482 (three boots). An open SSE stream does not keep the service awake (Render cut it at 15 min idle). Docker `--cpus=0.1 --memory=512m` emulation is pessimistic: 98–119 s to `/healthz` 200, `seed_ms` 80–99 s. The port opens only after the seed | Deterministic re-seed. Acks, user scenarios and actions lost | README note |
 | SSE connection drops | `EventSource` `onerror` | UI shows **"Reconnecting…"** (slate) and freezes the live timestamp, so values are never shown as live when they aren't | Auto-reconnect with `Last-Event-ID` → replay or `resync` |
 | Browser tab hidden (timers throttled) | `visibilitychange` | — | On visible: `GET /state` + refetch the visible range |
 | Tick overrun (> 1 s of work) | Loop timer | Skip catch-up beyond 1 tick. Sim clock doesn't jump. `tick_overruns++` | Logged in `/healthz` |
@@ -786,7 +785,7 @@ The MVP implements the single-partition case of exactly this design.
 }
 ```
 
-**Accessibility finding that changes your palette's usage, not the palette** [✓ calc, WCAG 2.1]:
+**Accessibility finding that changes the palette's usage, not the palette** [✓ calc, WCAG 2.1]:
 
 | Pair | Ratio | Verdict |
 |---|---|---|
@@ -831,9 +830,9 @@ body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-se
 | PD | `0 pC`, `0.0 pps` |
 | Ageing | `V 0.00×` |
 | Loss of life | `0.0 %` |
-| HI | `0.0` [revised 29 Nov, P9 e: the precision the HI is banded at, so the number shown and the band agree; see DECISIONS.md] |
+| HI | `0.0` (the precision the HI is banded at, so the number shown and the band agree) |
 
-Timestamps are `YYYY-MM-DD HH:mm:ss` IST with a `SIM` label [revised 28 Nov: formatted in the explicit IANA zone `assumptions.site.timeZone` = `Asia/Kolkata`, never the browser's zone; a config test checks it agrees with `utcOffsetMin`]. Every threshold line in a chart is labelled with value and source, e.g. `120 °C · IEC 60076-7`.
+Timestamps are `YYYY-MM-DD HH:mm:ss` IST with a `SIM` label, formatted in the explicit IANA zone `assumptions.site.timeZone` = `Asia/Kolkata`, never the browser's zone; a config test checks it agrees with `utcOffsetMin`. Every threshold line in a chart is labelled with value and source, e.g. `120 °C · IEC 60076-7`.
 
 ### 9.4 Layout (desktop ≥ 1280 px; bands stack below that; not mobile-optimised, an operator-console assumption)
 
@@ -871,43 +870,43 @@ Grid: 12 columns, 16 px gutters, 24 px page padding. Band 1 = 3/5/4 columns, Ban
 
 | Component | Spec |
 |---|---|
-| **Top bar** | White surface, 1 px bottom border. Live indicator: ● `--ok` "LIVE" (pulse 1 Hz) · ● `--offline` "RECONNECTING" · ● `--warn` "PLAYBACK". [revised 28 Nov, P7] Precedence RECONNECTING > PLAYBACK > LIVE: PLAYBACK shows while the stream is live underneath; if it drops during playback, RECONNECTING wins. Speed = segmented control (primary blue for the selected segment). Unack count badge (crit tint) is clickable → scrolls to alarms |
+| **Top bar** | White surface, 1 px bottom border. Live indicator: ● `--ok` "LIVE" (pulse 1 Hz) · ● `--offline` "RECONNECTING" · ● `--warn` "PLAYBACK". Precedence RECONNECTING > PLAYBACK > LIVE: PLAYBACK shows while the stream is live underneath; if it drops during playback, RECONNECTING wins. Speed = segmented control (primary blue for the selected segment). Unack count badge (crit tint) is clickable → scrolls to alarms |
 | **Health gauge** | 180° SVG arc. Grey track with band tick marks at 30/50/70/85. Value arc coloured by band. Big number + band label. `RESTRICTED` slate tag when stale. Principal finding below, with diagnostic code chip + one-line evidence + "details" expanding to all findings with codes and recovery class |
-| **Schematic** | Flat 2D SVG, 1.5 px strokes in `--border-strong`, no fills when normal. Regions are coloured **only when abnormal**: windings ← THERM.HS/COOL.RESIDUAL/DGA thermal; oil/tank ← THERM.TO/DGA status; radiators/fans ← COOL.RESIDUAL (fan glyph shows ON/OFF text); PD marker ← PD.LEVEL; FO probe ← `SENSOR.hotspot_fo` [revised 28 Nov: the engine rule id `SENSOR.<channel>` over `quality.temperatureChannels`, not the telemetry channel name `hotspot_fo_c`; the same rule drives the hot-spot tile's `model` fallback]. [revised 28 Nov] Exact mapping: windings ← `THERM.HS`, `COOL.RESIDUAL`, and **DGA thermal** = `DGA.STATUS` or `DGA.RATE.*` active while the gated Duval zone is T1/T2/T3; oil/tank ← `THERM.TO`, `DGA.STATUS`, `DGA.RATE.*`, `DGA.C2H2`. Each region takes the worst severity of its active alarms (`state <> 'NORMAL'`). `LOAD.OVER` colours only the load KPI tile's left border. Bushings are drawn with a "not monitored" dashed outline (honest scope). Hover → tooltip with the governing values |
+| **Schematic** | Flat 2D SVG, 1.5 px strokes in `--border-strong`, no fills when normal. Regions are coloured **only when abnormal**: windings ← THERM.HS/COOL.RESIDUAL/DGA thermal; oil/tank ← THERM.TO/DGA status; radiators/fans ← COOL.RESIDUAL (fan glyph shows ON/OFF text); PD marker ← PD.LEVEL; FO probe ← `SENSOR.hotspot_fo` (the engine rule id `SENSOR.<channel>` over `quality.temperatureChannels`, not the telemetry channel name `hotspot_fo_c`; the same rule drives the hot-spot tile's `model` fallback). Exact mapping: windings ← `THERM.HS`, `COOL.RESIDUAL`, and **DGA thermal** = `DGA.STATUS` or `DGA.RATE.*` active while the gated Duval zone is T1/T2/T3; oil/tank ← `THERM.TO`, `DGA.STATUS`, `DGA.RATE.*`, `DGA.C2H2`. Each region takes the worst severity of its active alarms (`state <> 'NORMAL'`). `LOAD.OVER` colours only the load KPI tile's left border. Bushings are drawn with a "not monitored" dashed outline (honest scope). Hover → tooltip with the governing values |
 | **KPI tile** | Label (caption, muted) · value (tabular) · unit · secondary line. Left 3 px border in a status colour only when the KPI is abnormal. Small `model` / `illustrative` / `Check` tags where applicable |
-| **Hot-spot chart** (ECharts, canvas) | Series: measured FO (solid `--text-primary` 1.5 px), IEC model (dashed `--text-muted`), min/max band (light grey area) at aggregated resolutions, load on the right axis (thin `--text-muted`). Threshold `markLine`s [revised 28 Nov]: **neutral when healthy**, told apart by line style and weight, not hue: 98 grey dotted (V = 1 reference, never coloured), 110 grey dashed, 120 grey solid, 140 grey solid and thicker. Labels `--text-muted` with value and source, e.g. `120 °C · IEC 60076-7 [C]`. Only the line whose level matches the **current severity of the active THERM.HS instance** (ACTIVE_UNACK/ACTIVE_ACK) is coloured: warning → 110 `--warn`, alarm → 120 `--crit`, critical → 140 `--crit`, its label in the matching `-fg`. Driven by the store's active alarm, never by comparing the measured value with the limit, so the chart follows the engine's on-delay and deadband; on RTN or clear the line returns to grey. The same rule applies to every limit line (PD 2×/5× ← PD.LEVEL). Residual shown as a shaded area between the lines only when `COOL.RESIDUAL` is active. Scenario markers as slate flags. **Series never use status colours.** Range tabs 1 h/24 h/7 d/30 d |
+| **Hot-spot chart** (ECharts, canvas) | Series: measured FO (solid `--text-primary` 1.5 px), IEC model (dashed `--text-muted`), min/max band (light grey area) at aggregated resolutions, load on the right axis (thin `--text-muted`). Threshold `markLine`s: **neutral when healthy**, told apart by line style and weight, not hue: 98 grey dotted (V = 1 reference, never coloured), 110 grey dashed, 120 grey solid, 140 grey solid and thicker. Labels `--text-muted` with value and source, e.g. `120 °C · IEC 60076-7 [C]`. Only the line whose level matches the **current severity of the active THERM.HS instance** (ACTIVE_UNACK/ACTIVE_ACK) is coloured: warning → 110 `--warn`, alarm → 120 `--crit`, critical → 140 `--crit`, its label in the matching `-fg`. Driven by the store's active alarm, never by comparing the measured value with the limit, so the chart follows the engine's on-delay and deadband; on RTN or clear the line returns to grey. The same rule applies to every limit line (PD 2×/5× ← PD.LEVEL). Residual shown as a shaded area between the lines only when `COOL.RESIDUAL` is active. Scenario markers as slate flags. **Series never use status colours.** Range tabs 1 h/24 h/7 d/30 d |
 | **Duval panel** (custom SVG, geometry from `@twin/domain`) | Zones as very light neutral fills (alternating `#F1F5F9`/`#FFFFFF`) with grey borders and zone labels, **not the usual rainbow**. Gate banner: "Not evaluated: DGA normal (Status 1)" (muted) when gated. Incremental trajectory: grey polyline, latest point coloured by DGA status. Cumulative point = hollow marker. Table of 7 gases with band chips and 24 h slope |
-| **PD panel** | Bar/line of 1-h mean max pC with baseline line and 2×/5× limit lines (neutral dashed/solid, coloured only by the active PD.LEVEL severity, see the hot-spot chart rule) [revised 28 Nov: the 24 h window is fetched at raw 1-m resolution and aggregated to 1-h means in the browser, because rollups have no PD average; series labelled "max pC, 1-h mean"], pulse-rate sparkline, ρ readout, `H₂ corroborates` chip when correlated |
-| **Alarm table** | Row left border by severity. Columns: severity badge (icon + text, tint pair), state (UNACK in **bold** + dot. ISA: unacknowledged must be distinct; no blinking), rule title, explanation summary + standard + confidence tag, raised (SIM), duration, count, `Ack` button (primary). Expand row → evidence list, codes, recommendation with one-click action (`Derate to 0.77 pu`) that opens a confirm popover. `retrospective` alarms have a "backfilled" tag. Sort: unack → severity → newest. [revised 28 Nov, P7] Ack is optimistic: a 409 (already acked or closed) does not roll back but refetches the active list and replaces or drops that row; a 500 / network error rolls back. In playback the table shows only "Active at <ts>" from `/playback/state` (rule signal + standard from the catalogue + the value at that time, no stored explanation); Ack and actions are live-only and the History tab is disabled |
-| **Playback** | Toggle in the top bar. Scrubber with range presets, alarm (red/amber ticks), scenario (slate flags) and action (blue ticks) markers. Drag → `GET /playback/state?at=` debounced 150 ms. Play ▶ at 1 h/s. All panels render the reconstructed state. Charts show a vertical cursor at `at`. Live SSE keeps running in the background: the banner counts new live alarms so a live event is never missed. [revised 28 Nov, P7] Requests: latest wins (older ones aborted, stale responses dropped); play bypasses the debounce and waits for both the 1 s step and the previous response; it stops at the live edge. Counter: every live `alarm` event that is a new instance (retrospective included) or an escalation (severity up, or back to ACTIVE_UNACK), per transition; acks, RTN, de-escalations and clears don't count; reset on entering and leaving playback; "n+ … · live view resynced" after a resync. Scrubber: native range input (slider semantics), presets 24 h / 7 d / 30 d ending at live now, entry at now − 1 h, ←/→ 1 min, PageUp/PageDown 1 h, Home/End; markers (alarm raises red/amber, sensor slate, info skipped; scenario flags; action ticks) jump on click/Enter; a "Go to" datetime field in the site zone. Charts: the range tab's window **ending** at `at`, labelled "15-min rollup" when it starts before the raw horizon. Panels with nothing reconstructed say "not available in playback" (forecast, 24 h LoL equivalent, PD ρ/baseline/H₂ and limit lines, fan state before the raw horizon, PD chart when its 24 h window is not all raw). Tiles show the bucket avg, with the 15-min max on the secondary line |
+| **PD panel** | Bar/line of 1-h mean max pC with baseline line and 2×/5× limit lines (neutral dashed/solid, coloured only by the active PD.LEVEL severity, see the hot-spot chart rule), pulse-rate sparkline, ρ readout, `H₂ corroborates` chip when correlated. The 24 h window is fetched at raw 1-m resolution and aggregated to 1-h means in the browser, because rollups have no PD average; the series is labelled "max pC, 1-h mean" |
+| **Alarm table** | Row left border by severity. Columns: severity badge (icon + text, tint pair), state (UNACK in **bold** + dot. ISA: unacknowledged must be distinct; no blinking), rule title, explanation summary + standard + confidence tag, raised (SIM), duration, count, `Ack` button (primary). Expand row → evidence list, codes, recommendation with one-click action (`Derate to 0.77 pu`) that opens a confirm popover. `retrospective` alarms have a "backfilled" tag. Sort: unack → severity → newest. Ack is optimistic: a 409 (already acked or closed) does not roll back but refetches the active list and replaces or drops that row; a 500 / network error rolls back. In playback the table shows only "Active at <ts>" from `/playback/state` (rule signal + standard from the catalogue + the value at that time, no stored explanation); Ack and actions are live-only and the History tab is disabled |
+| **Playback** | Toggle in the top bar. Scrubber with range presets, alarm (red/amber ticks), scenario (slate flags) and action (blue ticks) markers. Drag → `GET /playback/state?at=` debounced 150 ms. Play ▶ at 1 h/s. All panels render the reconstructed state. Charts show a vertical cursor at `at`. Live SSE keeps running in the background: the banner counts new live alarms so a live event is never missed. Requests: latest wins (older ones aborted, stale responses dropped); play bypasses the debounce and waits for both the 1 s step and the previous response; it stops at the live edge. Counter: every live `alarm` event that is a new instance (retrospective included) or an escalation (severity up, or back to ACTIVE_UNACK), per transition; acks, RTN, de-escalations and clears don't count; reset on entering and leaving playback; "n+ … · live view resynced" after a resync. Scrubber: native range input (slider semantics), presets 24 h / 7 d / 30 d ending at live now, entry at now − 1 h, ←/→ 1 min, PageUp/PageDown 1 h, Home/End; markers (alarm raises red/amber, sensor slate, info skipped; scenario flags; action ticks) jump on click/Enter; a "Go to" datetime field in the site zone. Charts: the range tab's window **ending** at `at`, labelled "15-min rollup" when it starts before the raw horizon. Panels with nothing reconstructed say "not available in playback" (forecast, 24 h LoL equivalent, PD ρ/baseline/H₂ and limit lines, fan state before the raw horizon, PD chart when its 24 h window is not all raw). Tiles show the bucket avg, with the 15-min max on the secondary line |
 | **Simulator drawer** | Visually separated (subtle `--bg-subtle` header "Simulation — not part of operator view"). Scenario cards with severity slider + Inject / Clear, chaos toggles, ingest stats counters, control actions |
 | **States** | Loading = grey skeletons (no spinners in panels). Empty = muted text ("No alarms in range"). Stale data = values greyed + "stale since hh:mm" |
 
 ### 9.6 Interaction and accessibility
 
-- Every control is keyboard-reachable with a visible `--focus-ring`. `Esc` closes the drawer. `L` returns to Live. [revised 28 Nov, P7] Neither fires in a text-entry field (textarea, select, contenteditable, an input other than range/checkbox/radio/button), and `L` never with Ctrl/Meta/Alt. `Esc` with the confirm popover open closes only the popover. The drawer is non-modal: opening it focuses its heading; `Esc` / Close returns focus to the "Simulator controls" button.
+- Every control is keyboard-reachable with a visible `--focus-ring`. `Esc` closes the drawer. `L` returns to Live. Neither fires in a text-entry field (textarea, select, contenteditable, an input other than range/checkbox/radio/button), and `L` never with Ctrl/Meta/Alt. `Esc` with the confirm popover open closes only the popover. The drawer is non-modal: opening it focuses its heading; `Esc` / Close returns focus to the "Simulator controls" button.
 - Alarm table rows are `<tr>` with `aria-live="polite"` on the active-alarm count, not on every tick, to avoid screen-reader spam.
 - Respect `prefers-reduced-motion`: disable the live-dot pulse.
 
-### 9.7 Where this deviates from your spec (deliberately)
+### 9.7 Deliberate deviations from the UI specification
 
-| Your spec | What I did | Why |
+| Specification | Implemented | Why |
 |---|---|---|
 | "Voltage/Load" KPI | Load tile shows pu, MVA and LV current at **nominal** 33 kV | Voltage isn't simulated. Showing a fake voltage would contradict the "no fake outputs" rule |
 | Status colours "exclusively for health/alarm states" | Kept, **plus**: green never fills the schematic. Normal equipment is grey | ISA-101: normal is neutral. Green is used only on the HI gauge and OK badges |
 | Saturated hex values | Used for graphics. Darker `-fg` tones for status text | WCAG contrast (§9.2) |
-| Threshold lines in alarm colours (110 amber, 120/140 red) [revised 28 Nov] | Neutral grey lines told apart by dash and weight; only the rung matching the active alarm's current severity is coloured | Colour by exception (ISA-101): a healthy screen shows no amber or red at all, and the coloured line always agrees with the alarm engine (on-delay, deadband), not with a raw crossing |
+| Threshold lines in alarm colours (110 amber, 120/140 red) | Neutral grey lines told apart by dash and weight; only the rung matching the active alarm's current severity is coloured | Colour by exception (ISA-101): a healthy screen shows no amber or red at all, and the coloured line always agrees with the alarm engine (on-delay, deadband), not with a raw crossing |
 | Duval "with IEC 60599 normal-threshold gate" | Implemented with proxy thresholds (arXiv bands) | IEC 60599 typical-value tables are paywalled. Labelled [C] |
 
 ---
 
 ## 10. Deployment and operations
 
-- **One Docker image**, multi-stage: build `packages/domain`, `apps/web` (Vite → `dist`), then `apps/server`. The runtime image is `node:22-slim` with production deps only. [revised 29 Nov, P8] `better-sqlite3` is **not** compiled: it ships N-API prebuilds (incl. linux-x64), so installs use `npm ci --ignore-scripts` (plain `npm ci` ignores its `"gypfile": false` and runs `node-gyp`), followed by a smoke step that opens an in-memory DB. The server runs as compiled JS (`tsc` → `dist`); `@twin/domain` exports `dist` by default and `src` under the `@twin/source` condition (tests, Vite, dev runner).
+- **One Docker image**, multi-stage: build `packages/domain`, `apps/web` (Vite → `dist`), then `apps/server`. The runtime image is `node:22-slim` with production deps only. `better-sqlite3` is **not** compiled: it ships N-API prebuilds (incl. linux-x64), so installs use `npm ci --ignore-scripts` (plain `npm ci` ignores its `"gypfile": false` and runs `node-gyp`), followed by a smoke step that opens an in-memory DB. The server runs as compiled JS (`tsc` → `dist`); `@twin/domain` exports `dist` by default and `src` under the `@twin/source` condition (tests, Vite, dev runner).
 - **Render free web service** (`render.yaml`): `healthCheckPath: /api/v1/healthz`. Binds `0.0.0.0:$PORT`. Express serves `/api/*` and the static SPA, with fallback to `index.html`. **Same origin: no CORS, no cross-origin SSE.**
 - **SSE on Render:** disable compression on `/stream`. Set `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and flush headers immediately. 15 s heartbeat to keep proxies from idling the connection.
-- **Env:** `PORT`, `DB_PATH` (default `./data/twin.db`, deleted at boot; [revised 29 Nov] its directory is created if missing, and the image sets `/app/data/twin.db`), `SEED` (default 42), `DEFAULT_SPEED` (60), `LOG_LEVEL`. [revised 29 Nov] `SEED` and `DEFAULT_SPEED` override `sim.clock.seed` / `sim.clock.defaultSpeed`, zod-validated (decimal uint32; one of `sim.clock.speeds`) and logged; a bad value fails boot.
-- **CI (GitHub Actions):** `npm ci → lint → typecheck → vitest → build`. Render deploys from `main`. [revised 29 Nov, P8] Plus a Docker job: `docker build`, boot, route/SSE smoke, graceful stop. Wall-time perf tests run only locally (`npm run test:perf`).
+- **Env:** `PORT`, `DB_PATH` (default `./data/twin.db`, deleted at boot; its directory is created if missing, and the image sets `/app/data/twin.db`), `SEED` (default 42), `DEFAULT_SPEED` (60), `LOG_LEVEL`. `SEED` and `DEFAULT_SPEED` override `sim.clock.seed` / `sim.clock.defaultSpeed`, zod-validated (decimal uint32; one of `sim.clock.speeds`) and logged; a bad value fails boot.
+- **CI (GitHub Actions):** `npm ci → lint → typecheck → vitest → build`. Render deploys from `main`. Plus a Docker job: `docker build`, boot, route/SSE smoke, graceful stop. Wall-time perf tests run only locally (`npm run test:perf`).
 - **Observability:** pino JSON logs. `/healthz` exposes `seedMs`, `tickOverruns`, `persistOk`, ingest counters.
 
 ---
@@ -918,10 +917,10 @@ Grid: 12 columns, 16 px gutters, 24 px page padding. Band 1 = 3/5/4 columns, Ban
 |---|---|---|---|---|
 | D1 | Asset type | Oil-immersed power transformer | Switchgear, generator | Open, citable physics (IEC 60076-7, Duval, HI tables). Matches RM's flagship sensors |
 | D2 | Model type | Physics (IEC) + rules | ML / data-driven | ML trained on my own synthetic data proves nothing. Revisit with real fleet data (hybrid, per CIGRE TB 995) |
-| D3 | Language | TypeScript everywhere, **Express 5** | Fastify; Python/FastAPI; Go | Your fluency + one language. Express over Fastify: familiarity outweighs Fastify's speed at 1 Hz × 60 frames. Go matches RM's stack but costs learning time |
+| D3 | Language | TypeScript everywhere, **Express 5** | Fastify; Python/FastAPI; Go | Developer fluency + one language. Express over Fastify: familiarity outweighs Fastify's speed at 1 Hz × 60 frames. Go matches RM's stack but costs learning time |
 | D4 | Real-time transport | **SSE** + REST commands | WebSocket; polling | One-way push. `Last-Event-ID` gives reconnect + replay for free. Plain HTTP. **Changed my mind:** the research doc's default was WebSocket. WS would win if the UI needed high-rate bidirectional messaging |
 | D5 | Storage | SQLite WAL, deterministic re-seed | Postgres/TimescaleDB; in-memory arrays | Zero ops, fast, survives free-host wipes by regenerating. Timescale is the documented production path (hypertables, continuous aggregates) |
-| D6 | History resolution | Tiered: 15-min rollups (avg/min/max) + 1-min last 24 h + 1-s last hour | Uniform 1-min raw for 30 d; sampled downsampling | Crisp charts at every zoom. Max preserved. Boot ≤ 200 ms [revised 28 Nov: seed budget 1.5 s; measured best warm 870.8 ms Windows / 1,123.4 ms Linux, see DECISIONS.md] |
+| D6 | History resolution | Tiered: 15-min rollups (avg/min/max) + 1-min last 24 h + 1-s last hour | Uniform 1-min raw for 30 d; sampled downsampling | Crisp charts at every zoom. Max preserved. Seed budget ≤ 1.5 s (measured best warm 870.8 ms Windows / 1,123.4 ms Linux) |
 | D7 | Late/dup/out-of-order | Per-device seq + idempotent upsert + contiguous-release reorder buffer + late → history only | Process-time ordering; global watermark delay; reprocessing the model on late data | Correct history, zero added latency in the normal case, a live model that never rewinds. Rewinding the ODE was rejected: complexity + alarm flapping |
 | D8 | Time | Accelerated sim clock, physics ≤ 60 s | Wall-clock only | DGA faults develop over days. ×3600 shows them in minutes. Stale thresholds scaled accordingly (§4.6) |
 | D9 | Fault injection | Physics/sensor-layer changes | Writing fake output values | Keeps every signal mutually consistent. The twin must *infer* the fault |
@@ -930,7 +929,7 @@ Grid: 12 columns, 16 px gutters, 24 px page padding. Band 1 = 3/5/4 columns, Ban
 | D12 | HI vs alarms | Separate engines. HI with worst-case cap, reason codes, restricted flag | HI-driven alarms; plain weighted average | CIGRE TB 761/858 guidance |
 | D13 | Alarm design | ISA-18.2 state machine, deadband, delays, dedup, ack | Simple threshold flags | Prevents chattering/floods. Ack is an operator workflow |
 | D14 | UI | ISA-101 colour-by-exception, 2D SVG, ECharts | Colourful dashboard; three.js 3D; Grafana | Faster abnormal detection. 3D costs 3–5 h for no graded value. Grafana would hide the logic being graded |
-| D15 | Deployment | Single container on Render free + demo video | Vercel (web) + Render (API) | One URL, no CORS. The video covers cold starts |
+| D15 | Deployment | Single container on Render free | Vercel (web) + Render (API) | One URL, no CORS. The cold start (~45 s) is documented in the README |
 | D16 | Ingest transport | In-process adapter behind an `IngestAdapter` interface | MQTT broker; IEC 61850 gateway | Out of time budget. The interface shows where a gateway plugs in |
 
 ---

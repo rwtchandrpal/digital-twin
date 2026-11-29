@@ -14,8 +14,16 @@ data/
 npm-debug.log*
 .DS_Store
 Thumbs.db
-.claude/settings.local.json
+.claude/
 
-# Compiled test JS must never come back (P8 e, DECISIONS 29 Nov)
+# Compiled test JS must never be committed
 packages/*/test/**/*.js
 apps/*/test/**/*.js
+
+# Local-only planning and working notes (not part of the submission)
+AI_NOTE*.md
+CLAUDE.md
+docs/brief.md
+docs/DECISIONS.md
+docs/demo_runbook.md
+tools/p8/container-check.sh

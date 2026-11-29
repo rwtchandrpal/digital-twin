@@ -1,38 +1,18 @@
 # Implementation Plan — Transformer Digital Twin (TX-01)
 
 > **Companion to:** `architecture.md`. Section references (§) point there.  
-> **Budget:** 10.5 h of planned work + 1.5 h buffer = 12 h.  
-> **Deadline:** Sun 29 Nov 2026, 23:59 IST. **Target send: Sun 20:00 IST.**  
-> **Rule for every phase:** write the tests from the architecture's expected values *before* asking AI for the implementation. The tests are your spec, and AI output has to pass them, not define them.
+> **Rule for every phase:** write the tests from the architecture's expected values *before* asking AI for the implementation. The tests are the spec: AI output has to pass them, not define them.
 
 ---
 
-## 0. Calendar
-
-| Slot (IST) | Phases | Hours | End-of-slot checkpoint |
-|---|---|---|---|
-| Fri 27, 22:45–23:30 (optional) | P0 Scaffold | 0.5 | `npm test` green on an empty suite. Docs skeletons committed |
-| Sat 28, 09:00–12:30 | P1 Thermal + ageing · P2 DGA/Duval/PD · P3 Alarms + HI | 3.0 | **All domain tests green** (the core of the grade) |
-| Sat 28, 13:30–16:30 | P4 Simulator · P5 Server | 2.5 (+0.5 slack) | Scenario tests pass. Seed ≤ 200 ms. API integration test green |
-| Sat 28, 17:30–20:00 | P6 Web live view | 1.75 (+0.5 slack) | **Local end-to-end works**: live dashboard + one alarm via fault injection |
-| Sat 28, 20:30–21:00 | RESEARCH_NOTE first draft (part of P9) | 0.5 | Draft committed |
-| Sun 29, 09:30–12:30 | P7 Alarms UI + playback + drawer · P8 Deploy | 1.5 (+1.0 buffer) | **Public URL works after a cold start** |
-| Sun 29, 13:30–16:00 | P9 remaining docs + demo video | 0.75 (+0.5 buffer) | Video uploaded. All docs final |
-| Sun 29, by 20:00 | Submit | — | Email sent (subject `GBPUAT take-home \| Software \| <Your name>`) |
-| **Total** | | **10.5 h work + 1.5 h buffer** | |
-
-If a slot overruns by more than 30 min, apply the **cut order** (§12) immediately rather than borrowing from the documentation slot.
-
----
-
-## 1. How to work with AI and verify it (applies to every phase)
+## 1. Working with AI and verifying its output (every phase)
 
 **Workflow per module:**
-1. **You write:** the test file, with expected values copied from `architecture.md` (§4 tables marked [✓ calc]).
-2. **AI writes:** the implementation, given the exact equation block or contract from the architecture.
-3. **You read** every formula line against the architecture equation and check **units** (minutes vs seconds vs hours is the #1 bug source in this project).
+1. **Write the tests first:** the test file, with expected values copied from `architecture.md` (§4 tables marked [✓ calc]).
+2. **AI writes the implementation,** given the exact equation block or contract from the architecture.
+3. **Read** every formula line against the architecture equation and check **units** (minutes vs seconds vs hours is the #1 bug source in this project).
 4. **Mutation check:** change one constant by hand (e.g. `6` → `5` in the ageing formula, `<` → `<=` on a Duval boundary). At least one test must fail. If none does, the test is too weak: strengthen it, then revert the mutation.
-5. **Log it** in `AI_NOTE.md` (template in §11).
+5. **Record** what AI generated and which tests verify it.
 
 **Known traps to check AI output for:**
 
@@ -55,15 +35,15 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] `git init`, npm workspaces: `packages/domain`, `apps/server`, `apps/web`. TypeScript `strict`, ESLint + Prettier, Vitest (+ `fast-check` for property tests)
 - [ ] `config/tx-01.json` holding everything from architecture §1.1, §4.1 (twin + plant params), §4.4 bands/rates, §4.7 weights, §4.8 rule catalogue, §5 scenario presets. Each numeric entry has a `"src"` tag (`verified|check|design`)
 - [ ] `packages/domain/src/config.ts`: a zod schema for the config file. Boot fails loudly on an invalid config
-- [ ] Skeleton files: `README.md`, `RESEARCH_NOTE.md`, `AI_NOTE.md` (with the log table from §11), `docs/DECISIONS.md`
+- [ ] Skeleton files: `README.md`, `RESEARCH_NOTE.md`
 - [ ] Copy `architecture.md` and `implementation_plan.md` into `/docs`
 - [ ] GitHub repo (public or link-viewable), first commit
 
-**Seed `DECISIONS.md` now** (dated entries, so the interview log is real, not reconstructed):
-- **27 Nov:** Express over Fastify (you overrode the AI's default: familiarity > micro-performance at this scale)
-- **27 Nov:** SSE over WebSocket (changed from the research doc's WebSocket default)
-- **27 Nov:** tiered seed (your proposal) adapted to store min/max rollups
-- **27 Nov:** two-stage thermal model, oil-side cooling failure
+**Design decisions fixed at P0** (see architecture §11):
+- Express over Fastify (overriding the AI's default: familiarity > micro-performance at this scale)
+- SSE over WebSocket (changed from the initial research default of WebSocket)
+- Tiered seed, adapted to store min/max rollups
+- Two-stage thermal model, oil-side cooling failure
 
 **Verify**
 - `npm run test` and `npm run typecheck` pass in all workspaces
@@ -84,15 +64,15 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 **Verification criteria** (tests encode the §4.1/§4.2 tables, tolerance ±0.2 °C or ±1 min):
 - [ ] Steady state at θa = 30 °C: K = 0.8/1.0/1.3 → θh 88.2 / 108.0 / 142.0 °C, θo 68.7 / 82.0 / 105.4
 - [ ] Step 0.8 → 1.3 pu: crossings at 5 / 12 / 22 min, θh(120 min) = 138.1 °C
-- [ ] Overload 1.4 pu from 18:00 with the A3 ambient (conditions per §4.1): 98/110/120/140 °C at 12/19/30/146 min (±1 min; ±3 min for 140 °C) [revised 28 Nov, independent re-implementation]
-- [ ] Normal Nov day, twin: fans always on → peak θh 88.7 °C; with the 65/50 °C controller → 93.4 °C (±0.2), zero thermal alarms [revised 28 Nov, independent re-implementation]
-- [ ] Healthy residual ≤ 3.5 K steady across 40–150 MVA, and throughout an 8 h 0.8 → 1.4 pu step [revised 28 Nov, independent re-implementation]
+- [ ] Overload 1.4 pu from 18:00 with the A3 ambient (conditions per §4.1): 98/110/120/140 °C at 12/19/30/146 min (±1 min; ±3 min for 140 °C)
+- [ ] Normal Nov day, twin: fans always on → peak θh 88.7 °C; with the 65/50 °C controller → 93.4 °C (±0.2), zero thermal alarms
+- [ ] Healthy residual ≤ 3.5 K steady across 40–150 MVA, and throughout an 8 h 0.8 → 1.4 pu step
 - [ ] Fan-failure residual (plant ONAN oil vs twin ONAF, 85 MVA, 18 °C): 7.1 K @15 min, 19.7 K @60 min (±0.3)
-- [ ] Fan failure: plant ONAN steady 127.05 °C, twin ONAN steady 124.59 °C (±0.3) [revised 28 Nov, independent re-implementation]
+- [ ] Fan failure: plant ONAN steady 127.05 °C, twin ONAN steady 124.59 °C (±0.3)
 - [ ] V(92/98/104/110/120/140) = 0.50/1/2/4/12.70/128
 - [ ] DP: L = 0, 20 %, 50 %, 100 % → 1000, 556, 333, 200
 - [ ] Derate @18 °C: 112.9 MVA normal, 76.7 MVA conservative (±0.5)
-- [ ] **Step-size invariance:** running 1 h at dt = 1 s vs dt = 60 s gives θh within 0.3 K (proves the Euler step is in correct units). Property test over the envelope (load step 0–1.5 pu, θa −10…45 °C, either stage): within 0.5 K [revised 28 Nov, independent re-implementation]
+- [ ] **Step-size invariance:** running 1 h at dt = 1 s vs dt = 60 s gives θh within 0.3 K (proves the Euler step is in correct units). Property test over the envelope (load step 0–1.5 pu, θa −10…45 °C, either stage): within 0.5 K
 - [ ] Mutation check passes (change τw or the 6 K constant → some test fails)
 
 ---
@@ -102,7 +82,7 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 **Files:** `domain/src/dga.ts`, `duval.ts`, `pd.ts` + tests
 
 **Checklist**
-- [ ] `gasBand(gas, ppm)` (L1–L4 table), `olsSlopePerDay(samples, window=24h)` (needs ≥ 12 samples, else `null`) [revised 28 Nov, OLS cold-start fix], `c2h2Check(prev, cur)`
+- [ ] `gasBand(gas, ppm)` (L1–L4 table), `olsSlopePerDay(samples, window=24h)` (needs ≥ 12 samples, else `null`), `c2h2Check(prev, cur)`
 - [ ] `dgaStatus(sample, rates)` → 1 | 2 | 3 per §4.4
 - [ ] `duvalClassify(ch4, c2h4, c2h2)`, `duvalXY`, exported `DUVAL_ZONES` polygons (shared with the web app)
 - [ ] `duvalGate(status, rateExceeded, sum)`. `incrementalGases(current, baselineMedian)`. Episode open/close logic
@@ -128,10 +108,10 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] `AlarmEngine`: rule definitions from config. Per-rule state (`NORMAL/ACTIVE_UNACK/ACTIVE_ACK/RTN_UNACK`), on/off delays in **sim time**, deadband, severity ladder with escalation re-arming unack, dedup + `count` + `peak`, `ack(id)`, the `retrospective` flag. Emits transition events (for `alarm_events` and SSE)
 - [ ] Explanation builder: produces `AlarmExplanation` (§4.8) with standard ref + confidence + evidence + codes + recommendation (derate target from P1)
 - [ ] `computeHealthIndex(inputs)`: factor scores (§4.7 table), weighted sum, cap at 30 if any 0, restricted flag, band, `principalFinding`, `findings[]` with the code catalogue in `codes.ts`
-- [ ] Rolling helpers: 24 h max θh via a **monotonic deque** (O(1) amortised). 7-day %-time above 1.0 pu via a running counter. Both are worth naming in the interview as the DSA you used
+- [ ] Rolling helpers: 24 h max θh via a **monotonic deque** (O(1) amortised). 7-day %-time above 1.0 pu via a running counter. Both are deliberate data-structure choices
 
 **Verification criteria**
-- [ ] **Chatter test:** a value oscillating ±1 K around 120 °C for 2 h → exactly **1** alarm instance, never cleared (deadband 2 K). Run at alarm severity with a slow (20-min) oscillation as well as the 1-min one, plus a deadband-0 control that does chatter [revised 28 Nov]
+- [ ] **Chatter test:** a value oscillating ±1 K around 120 °C for 2 h → exactly **1** alarm instance, never cleared (deadband 2 K). Run at alarm severity with a slow (20-min) oscillation as well as the 1-min one, plus a deadband-0 control that does chatter
 - [ ] **Spike test:** one 1-minute sample at 135 °C → **0** alarms (5-min on-delay)
 - [ ] **Lifecycle test:** raise → ack → clear → NORMAL. Raise → clear before ack → RTN_UNACK → ack → NORMAL. Every transition is emitted once
 - [ ] **Escalation test:** 112 → 125 °C → one instance, severity warning → alarm, state back to ACTIVE_UNACK even if acked at warning
@@ -141,8 +121,6 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] **Monotonicity property test** (fast-check): worsening any single factor input never raises HI
 - [ ] Restricted flag set when any input is stale. Principal finding is still computed
 - [ ] Every alarm in the catalogue produces an explanation with a non-empty `standardRef` and at least one evidence line
-
-**Doc checkpoint:** add AI_NOTE entries for P1–P3. Record the fan-model correction as an "overruled AI" candidate, with the before/after residual numbers.
 
 ---
 
@@ -161,9 +139,9 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 
 **Verification criteria**
 - [ ] Determinism: two runs with seed 42 for 3 sim-days produce byte-identical frame streams (hash compare)
-- [ ] A normal 3-day run (65/50 °C fan controller): (a) noise off → plant peak θh **95.45 ± 0.2 °C**; (b) 100-seed sweep with noise on → **zero alarms of warning severity or above on every seed** [revised 28 Nov]
-- [ ] `THERMAL_FAULT` at **20 ppm/day**, ×3600, for 5 sim-days → the incremental Duval sequence visits **T1 → T2 → T3** in order; noise-free T2 at day 1.42, T3 at day 3.79 (±0.05 d) [revised 28 Nov]
-- [ ] `ARCING` → `DGA.C2H2` critical and Status 3 at the first sample after onset; gated Duval D2 at the second sample (+2 h), because of the 2-sample gate on-delay; HI DGA factor 0 and HI ≤ 30 (Very Poor) by +2 h [revised 28 Nov]
+- [ ] A normal 3-day run (65/50 °C fan controller): (a) noise off → plant peak θh **95.45 ± 0.2 °C**; (b) 100-seed sweep with noise on → **zero alarms of warning severity or above on every seed**
+- [ ] `THERMAL_FAULT` at **20 ppm/day**, ×3600, for 5 sim-days → the incremental Duval sequence visits **T1 → T2 → T3** in order; noise-free T2 at day 1.42, T3 at day 3.79 (±0.05 d)
+- [ ] `ARCING` → `DGA.C2H2` critical and Status 3 at the first sample after onset; gated Duval D2 at the second sample (+2 h), because of the 2-sample gate on-delay; HI DGA factor 0 and HI ≤ 30 (Very Poor) by +2 h
 - [ ] `COOLING_DEGRADATION` sev 1.0 at ~85 MVA → `COOL.RESIDUAL` alarm between 40 and 55 sim-min after onset
 - [ ] Chaos with `dupRate = 1.0` → every frame arrives twice (counter check in P5)
 
@@ -184,21 +162,21 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] Express serves `apps/web/dist` with SPA fallback
 
 **Verification criteria**
-- [ ] **Idempotency:** replay the entire seeded frame stream (both tiers, via the seed watermark [revised 28 Nov]) a second time → telemetry/DGA row counts unchanged, `telemetry_15m` values unchanged (checksum), `duplicates` = number of frames
-- [ ] **Seed rollup equivalence [revised 28 Nov]:** the same rows merged in memory vs per frame through the live DB path → identical `telemetry_15m` rows
-- [ ] **Gap substeps [revised 28 Nov]:** a 5 sim-h gap at constant inputs → θh finite and within 0.3 K of a gap-free run; ×3600 with chaos late on for 30 wall-s → no NaN, no thermal alarm in the normal state
+- [ ] **Idempotency:** replay the entire seeded frame stream (both tiers, via the seed watermark) a second time → telemetry/DGA row counts unchanged, `telemetry_15m` values unchanged (checksum), `duplicates` = number of frames
+- [ ] **Seed rollup equivalence:** the same rows merged in memory vs per frame through the live DB path → identical `telemetry_15m` rows
+- [ ] **Gap substeps:** a 5 sim-h gap at constant inputs → θh finite and within 0.3 K of a gap-free run; ×3600 with chaos late on for 30 wall-s → no NaN, no thermal alarm in the normal state
 - [ ] **Reorder:** feed seq 1, 3, 2 within 2 s → the model applies 1, 2, 3 (spy on the apply order). `reordered = 1`
-- [ ] **Late:** feed seq 10…20, then 15 again with different values → stored row unchanged (PK wins). Feed an unseen-but-old seq (gap filled after timeout) → row `arrival='late'`, `hotspot_model_c IS NULL`, quality bit `UNSCORED` set [revised 28 Nov], no alarm transitions
+- [ ] **Late:** feed seq 10…20, then 15 again with different values → stored row unchanged (PK wins). Feed an unseen-but-old seq (gap filled after timeout) → row `arrival='late'`, `hotspot_model_c IS NULL`, quality bit `UNSCORED` set, no alarm transitions
 - [ ] **Outage (at ×60; at ×3600 a 20-min outage never goes stale):** 20 sim-min outage → `COMMS.STALE` raised + HI restricted. Flush → rows `arrival='buffered'`, alarms raised during the flush have `retrospective=1`, stale clears
 - [ ] **Validation:** `load_pu = 5` → rejected, counter++, nothing stored. Future `eventTs` (> simNow + 5 s) → rejected
 - [ ] **Chaos dup (deferred P4 criterion):** `dupRate = 1.0` → every frame arrives twice, `duplicates` = frames duplicated
-- [ ] **Seed:** `seed_ms ≤ 200` on your laptop (log it), best of 3 warm. If over, relax to ≤ 1.5 s with a logged reason [revised 28 Nov: was 1 s]; never cut alarm history [revised 28 Nov]. Row counts [revised 28 Nov]: 2,880 or 2,881 rollups depending on t0 alignment, plus the open bucket (asserted as invariants: contiguous, Σ n = frames through the core, t0 frame in the open bucket; first live frame t0 + dt, seq = last seed seq + 1), 4,980 raw edge rows, ≈ 46,740 edge frames through the core, 720 DGA rows, 2,880 HI snapshots. Seeded day −21 contains `THERM.HS` alarm transitions; day −12 contains a `PD.LEVEL` warning; no `COMMS.STALE` in seeded history; no RTN_UNACK left at t0 (seed-acked, actor `seed`); incidents at local 18:00 / 02:00 for any t0
-- [ ] **SSE restart [revised 28 Nov]:** a `Last-Event-ID` from an earlier process → `resync`
+- [ ] **Seed:** `seed_ms ≤ 200` on a development machine (logged), best of 3 warm. If over, relax to ≤ 1.5 s with a logged reason; never cut alarm history. Row counts: 2,880 or 2,881 rollups depending on t0 alignment, plus the open bucket (asserted as invariants: contiguous, Σ n = frames through the core, t0 frame in the open bucket; first live frame t0 + dt, seq = last seed seq + 1), 4,980 raw edge rows, ≈ 46,740 edge frames through the core, 720 DGA rows, 2,880 HI snapshots. Seeded day −21 contains `THERM.HS` alarm transitions; day −12 contains a `PD.LEVEL` warning; no `COMMS.STALE` in seeded history; no RTN_UNACK left at t0 (seed-acked, actor `seed`); incidents at local 18:00 / 02:00 for any t0
+- [ ] **SSE restart:** a `Last-Event-ID` from an earlier process → `resync`
 - [ ] **API integration:** POST `ARCING` scenario at ×3600 → within 5 wall-s, `GET /alarms?state=active` contains `DGA.C2H2` with an explanation citing IEEE C57.104
 - [ ] **SSE manual check:** `curl -N localhost:3000/api/v1/stream` shows `snapshot` then 1 Hz `tick`. Kill and reconnect with `-H "Last-Event-ID: <n>"` → missed events replayed
-- [ ] `/telemetry` over 30 d returns ≤ 1,500 points with avg/min/max. Over 1 h returns 1-s or 5-s buckets. Over 2 d → buckets ≥ 15 m, no empty first day [revised 28 Nov]
+- [ ] `/telemetry` over 30 d returns ≤ 1,500 points with avg/min/max. Over 1 h returns 1-s or 5-s buckets. Over 2 d → buckets ≥ 15 m, no empty first day
 
-**Doc checkpoint:** README "How to run" (dev + Docker) and API table. AI_NOTE entries for ingest/SSE.
+**Doc checkpoint:** README "How to run" (dev + Docker) and API table.
 
 ---
 
@@ -224,36 +202,36 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 - [ ] Kill the server → indicator goes to **RECONNECTING** (slate) within ~5 s and the live timestamp freezes. Restart → `resync` → recovers without a page reload
 - [ ] Contrast spot-check with browser devtools on badge text (≥ 4.5:1)
 
-**Checkpoint (Sat ~21:30):** record a rough 1-minute screen capture of local end-to-end as insurance.
-
 ---
 
 ## P7 — Alarm table, playback, simulator drawer (1.0 h)
 
 **Checklist**
-- [x] Alarm table (§9.5): Active/History tabs, sort order, severity badge (icon + text), UNACK bold, expand row → evidence/codes/recommendation, Ack button (optimistic; rolled back on 500, a 409 refetches the row instead [revised 28 Nov, P7 decision 1]), `backfilled` tag, recommendation action with a confirm popover
-- [x] Playback: toggle, banner `PLAYBACK MODE — Viewing <ts> | n new live alarms | Return to Live` [revised 28 Nov, P7 decision 2: counts alarm raises + escalations], scrubber with range presets and markers from `/events`, debounced `/playback/state?at=`, play ▶ at 1 h/s, chart cursor. `L` key returns to Live
+- [x] Alarm table (§9.5): Active/History tabs, sort order, severity badge (icon + text), UNACK bold, expand row → evidence/codes/recommendation, Ack button (optimistic; rolled back on 500, a 409 refetches the row instead), `backfilled` tag, recommendation action with a confirm popover
+- [x] Playback: toggle, banner `PLAYBACK MODE — Viewing <ts> | n new live alarms | Return to Live` (the counter counts alarm raises + escalations), scrubber with range presets and markers from `/events`, debounced `/playback/state?at=`, play ▶ at 1 h/s, chart cursor. `L` key returns to Live
 - [x] Simulator drawer: scenario cards (inject/clear, severity), chaos toggles + outage button (the outage demo must run at ×60: at ×3600 a 20-min outage never goes stale), live ingest counters, control actions, speed duplicate. Labelled "Simulation — not part of operator view"
 
 **Verification criteria**
-- [ ] Ack flow end to end: UNACK → ACK reflected in the table, the badge count and `alarm_events` (`GET /events`). _API part scripted 28 Nov: POST 200 → ACTIVE_ACK, `/state` unack 2 → 1, SSE `alarm` ACTIVE_ACK, `/events` operator row, retry → 409; table and badge need the browser check_
-- [ ] Scrub to day −21 at 19:30 → banner shows that timestamp, the hot-spot panel shows ~120+ °C, the alarm table shows the alarms active **at that time**, and the HI gauge shows that snapshot. Return to Live restores live values within 1 s. _API part scripted 28 Nov: `/playback/state` 15-min avg 141.8 °C (max 143.3), THERM.HS critical + LOAD.OVER alarm active, HI 30.0 Very Poor; display and the 1 s return need the browser check_
-- [x] While in playback, inject an alarm via the API → the banner counter increments, the playback view does not change. _Scripted 28 Nov with the real reducer on the live SSE stream: OVERLOAD 1.5 pu → 10 live alarm events, counter 9 (the RTN not counted), `selectView` byte-identical before and after_
-- [x] Chaos on (dup + reorder + late) for 2 min → the counters increase, the charts show no duplicated points, no extra alarms. _Scripted 28 Nov at ×60: duplicates +1, reordered +3, late +1, gaps +1; 0 duplicate raw ts, `/telemetry` strictly increasing, 0 alarms raised, the late row stored with `UNSCORED`_
+- [ ] Ack flow end to end: UNACK → ACK reflected in the table, the badge count and `alarm_events` (`GET /events`). _API part scripted: POST 200 → ACTIVE_ACK, `/state` unack 2 → 1, SSE `alarm` ACTIVE_ACK, `/events` operator row, retry → 409; table and badge need the browser check_
+- [ ] Scrub to day −21 at 19:30 → banner shows that timestamp, the hot-spot panel shows ~120+ °C, the alarm table shows the alarms active **at that time**, and the HI gauge shows that snapshot. Return to Live restores live values within 1 s. _API part scripted: `/playback/state` 15-min avg 141.8 °C (max 143.3), THERM.HS critical + LOAD.OVER alarm active, HI 30.0 Very Poor; display and the 1 s return need the browser check_
+- [x] While in playback, inject an alarm via the API → the banner counter increments, the playback view does not change. _Scripted with the real reducer on the live SSE stream: OVERLOAD 1.5 pu → 10 live alarm events, counter 9 (the RTN not counted), `selectView` byte-identical before and after_
+- [x] Chaos on (dup + reorder + late) for 2 min → the counters increase, the charts show no duplicated points, no extra alarms. _Scripted at ×60: duplicates +1, reordered +3, late +1, gaps +1; 0 duplicate raw ts, `/telemetry` strictly increasing, 0 alarms raised, the late row stored with `UNSCORED`_
 - [ ] Keyboard-only run-through: open the drawer, inject a scenario, ack an alarm, toggle playback
+
+---
 
 ## P8 — Docker, deploy, CI (0.5 h)
 
 **Checklist**
-- [x] Multi-stage `Dockerfile` (§10), `.dockerignore`, `render.yaml` with the health check path. _29 Nov: three stages on `node:22-slim` (`npm ci --ignore-scripts` + in-memory better-sqlite3 smoke, compiled JS, server-only prod deps), non-root `node`, `DB_PATH=/app/data/twin.db`; image 392 MB (329 MB base); `render.yaml` free / singapore / `/api/v1/healthz`; `docker-compose.yml` boots to `/healthz` 200 in 2.7 s_
-- [x] GitHub Actions: `npm ci`, lint, typecheck, test, build. _29 Nov: `.github/workflows/ci.yml` plus a Docker job (build, boot, route/SSE smoke, graceful stop); perf tests moved to `npm run test:perf` (seed best 870.8 ms Windows / 1,123.4 ms Linux, plant 30 d 57.8 / 69.7 ms) [revised 29 Nov, P8 f]_
-- [x] Deploy to Render free. Set env vars. Confirm the SSE route isn't compressed. _29 Nov: <https://tx-01-twin.onrender.com/> from the Blueprint; `seedMs` 17,610; `twin-check smoke` all PASS, no `Content-Encoding` on `/stream` (Cloudflare strips `X-Accel-Buffering`, ticks still 1 Hz)_
+- [x] Multi-stage `Dockerfile` (§10), `.dockerignore`, `render.yaml` with the health check path. _Three stages on `node:22-slim` (`npm ci --ignore-scripts` + in-memory better-sqlite3 smoke, compiled JS, server-only prod deps), non-root `node`, `DB_PATH=/app/data/twin.db`; image 392 MB (329 MB base); `render.yaml` free / singapore / `/api/v1/healthz`; `docker-compose.yml` boots to `/healthz` 200 in 2.7 s_
+- [x] GitHub Actions: `npm ci`, lint, typecheck, test, build. _`.github/workflows/ci.yml` plus a Docker job (build, boot, route/SSE smoke, graceful stop); perf tests moved to `npm run test:perf` (seed best 870.8 ms Windows / 1,123.4 ms Linux, plant 30 d 57.8 / 69.7 ms)_
+- [x] Deploy to Render free. Set env vars. Confirm the SSE route isn't compressed. _<https://tx-01-twin.onrender.com/> from the Blueprint; `seedMs` 17,610; `twin-check smoke` all PASS, no `Content-Encoding` on `/stream` (Cloudflare strips `X-Accel-Buffering`, ticks still 1 Hz)_
 
 **Verification criteria**
-- [x] `docker build && docker run -p 3000:3000` works locally: UI, stream and API on one origin. _29 Nov `tools/p8/container-check.sh`: `/healthz` 200 in 4.0 s, `/state` JSON, `/` and a deep link → SPA, `/api/v1/xyz`, `/api`, `/api/` → JSON 404, `/stream` no `Content-Encoding`, snapshot + 32 ticks in 32 s + 2 heartbeats, `docker stop` exit 0 in 1.4 s. At `--cpus=0.1 --memory=512m`: `/healthz` 200 in 98.6–119.4 s, ×60 2 min +1 overrun, ×3600 0, peak RSS ≈ 145 MB_
-- [x] The public URL loads after a cold start (wait out the 15-min sleep, then time the wake-up and note it in the README). _29 Nov `twin-check coldstart 16`: no requests for 16 min, then first request → `/healthz` 200 in 43.8 s (`uptimeS` 25, `seedMs` 18,482: a fresh boot); README says about 45 s. `sseidle`: an open stream alone does not keep it awake (cut at 15 min). Strict ARCING on a fresh boot: `DGA.C2H2` 1.0 s after injection, IEEE C57.104-2019 [revised 29 Nov]_
-- [x] The stream stays connected 10+ min on the deployed URL (heartbeats visible in the devtools EventStream tab). _29 Nov `twin-check stream` 10 min: 600.1 s, no drop, 600 ticks, 40 heartbeats 14.9–15.1 s apart (scripted, not the devtools tab)_
-- [x] CI badge green on `main`. _29 Nov: run 46231512452, both jobs success (~70 s); badge in the README_
+- [x] `docker build && docker run -p 3000:3000` works locally: UI, stream and API on one origin. _Local container check: `/healthz` 200 in 4.0 s, `/state` JSON, `/` and a deep link → SPA, `/api/v1/xyz`, `/api`, `/api/` → JSON 404, `/stream` no `Content-Encoding`, snapshot + 32 ticks in 32 s + 2 heartbeats, `docker stop` exit 0 in 1.4 s. At `--cpus=0.1 --memory=512m`: `/healthz` 200 in 98.6–119.4 s, ×60 2 min +1 overrun, ×3600 0, peak RSS ≈ 145 MB_
+- [x] The public URL loads after a cold start (wait out the 15-min sleep, then time the wake-up and note it in the README). _`twin-check coldstart 16`: no requests for 16 min, then first request → `/healthz` 200 in 43.8 s (`uptimeS` 25, `seedMs` 18,482: a fresh boot); README says about 45 s. `sseidle`: an open stream alone does not keep it awake (cut at 15 min). Strict ARCING on a fresh boot: `DGA.C2H2` 1.0 s after injection, IEEE C57.104-2019_
+- [x] The stream stays connected 10+ min on the deployed URL (heartbeats visible in the devtools EventStream tab). _`twin-check stream` 10 min: 600.1 s, no drop, 600 ticks, 40 heartbeats 14.9–15.1 s apart (scripted, not the devtools tab)_
+- [x] CI badge green on `main`. _Run 46231512452, both jobs success (~70 s); badge in the README_
 
 **Risk notes:**
 - `better-sqlite3` native build: use `node:22-slim` and install `python3 make g++` in the build stage only if prebuilt binaries fail.
@@ -261,69 +239,42 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 
 ---
 
-## P9 — Documentation + demo video (1.25 h: 0.5 h Sat evening + 0.75 h Sun)
+## P9 — Documentation (1.25 h)
 
 **README.md** (checklist):
 - [ ] What it is: the "digital shadow + inference + simulated return path" claim, the maturity table, the stated fidelity
-- [ ] Quick start: `npm i && npm run dev`, `docker compose up`, deployed URL + cold-start note, video link
-- [ ] Architecture overview: the Mermaid diagram (copy from §2.1) + 10-line explanation. Link to `docs/architecture.md`
+- [ ] Quick start: `npm i && npm run dev`, `docker compose up`, deployed URL + cold-start note
+- [ ] Architecture overview: the Mermaid diagram (from §2.1) + 10-line explanation. Link to `docs/architecture.md`
 - [ ] Assumptions table (§1.1), limitations, what production would change (§12)
-- [ ] Late/duplicate/out-of-order handling summary (§7). This is the interview question
+- [ ] Late/duplicate/out-of-order handling summary (§7)
 - [ ] Testing: how to run, what is covered (list the headline tests)
 
 **RESEARCH_NOTE.md** (1–2 pages):
-- [ ] What you studied (twin vs shadow, IEC 60076-7, DGA + Duval, PD trend alarming, HI per CIGRE, ISA-18.2, ISA-101, RM EYE modules) with links (§13)
+- [ ] What was studied (twin vs shadow, IEC 60076-7, DGA + Duval, PD trend alarming, HI per CIGRE, ISA-18.2, ISA-101, RM EYE modules) with links (§13)
 - [ ] Why the design follows from it (transformer, physics over ML, gated Duval, HI ≠ alarms, rate > level, time acceleration)
 - [ ] **"What I could not verify"**: paywalled IEEE/IEC tables, [C]-tagged values, the tutorial video that couldn't be fetched
 
-**AI_NOTE.md**:
-- [ ] Finalise the log table (§11). Pick **one primary "overruled AI"** story to tell in the interview, with evidence (test, numbers)
-
-**DECISIONS.md**: make sure "one decision I changed my mind on" has a crisp entry (WebSocket → SSE is the strongest).
-
-**Demo video (3–4 min) script:**
-1. (0:00) Healthy asset at ×60: calm grey screen, HI 96 Very Good, measured vs model hot spot tracking within ~2 K, Duval "not evaluated."
-2. (0:30) Inject **cooling degradation** → residual grows → `COOL.RESIDUAL` alarm with explanation → recommendation "derate to 0.77 pu" → apply → hot spot falls. *"The twin inferred a fault no sensor reports."*
-3. (1:30) ×3600, inject **thermal fault** → rate alarms → Duval trajectory T1 → T2 → T3 → HI drops to Poor with principal finding and codes.
-4. (2:15) **Arcing** → C₂H₂ critical → HI capped ≤ 30 (show why: worst-case override).
-5. (2:45) **Chaos + outage, at ×60** → stale, HI restricted → flush → backfilled rows, ingest counters show duplicates/late handled.
-6. (3:15) **Playback** to day −21 overload: banner, scrubber markers, alarms active at that time. Return to Live.
-7. (3:40) Close on the architecture diagram + "what production would add."
-
-**Verify:** proofread. All links "anyone can view." Fresh-clone test: follow your own README on a clean folder.
+**Verify:** proofread. All links publicly viewable. Fresh-clone test: follow the README in a clean folder.
 
 ---
 
-## 10. End-to-end acceptance checklist (run before sending)
+## 2. End-to-end acceptance checklist
 
-| # | Requirement (brief) | Evidence |
+| # | Requirement | Evidence |
 |---|---|---|
-| 1 | Live health view from simulated temperatures, load, DGA, PD | Live dashboard on the deployed URL + video segment 1 |
-| 2 | Alerts when health degrades, explained against standards | Alarm table explanations with standard refs + HI reason codes (video 2–4) |
-| 3 | History you can look back through | Range tabs + playback mode (video 6) |
+| 1 | Live health view from simulated temperatures, load, DGA, PD | Live dashboard on the deployed URL |
+| 2 | Alerts when health degrades, explained against standards | Alarm table explanations with standard refs + HI reason codes |
+| 3 | History that can be looked back through | Range tabs + playback mode |
 | 4 | Research note | `RESEARCH_NOTE.md` with sources + "could not verify" |
-| 5 | Repo + deployed link or video + README | All three |
-| 6 | AI note with one overrule | `AI_NOTE.md` |
-| 7 | Interview readiness | `DECISIONS.md` + you can explain §4.1, §4.7, §7 on a whiteboard without notes |
+| 5 | Repo + deployed link + README | Repository, deployed URL, README |
+| 6 | Design rationale | Architecture §11 decision table; §4.1, §4.7 and §7 explainable without notes |
 | — | Quality gates | CI green. Tests: thermal, Duval property, HI monotonicity, alarm chatter/spike, ingest idempotency/reorder/late |
 
 ---
 
-## 11. AI_NOTE log template (fill as you go, not at the end)
+## 3. Cut order (if behind schedule)
 
-| Date / phase | What AI produced | How I verified it | Outcome |
-|---|---|---|---|
-| 27 Nov / design | Thermal parameter table, initial fan-failure model | Re-simulated: the first model scaled the winding gradient too → +24 K in 15 min, unphysical | **Overruled**: oil-side-only cooling loss; residual now 7 K @15 min, ~41 K @4 h |
-| 27 Nov / research | "Ageing ≈ 10× at 120 °C" in notes | Computed 2^((120−98)/6) = 12.7 | **Overruled** |
-| 27 Nov / design | AI recommended Fastify | — | **I overruled AI**: Express, for familiarity |
-| 27 Nov / design | Palette usage | WCAG ratios computed (#D97706 on white = 3.19) | Adjusted: tinted text pairs for status text |
-| … / P1 | `thermal.ts` | Tests vs §4.1 table, step-size invariance, mutation check | ✓ / ✗ (+ what you fixed) |
-
----
-
-## 12. Cut order (if behind schedule)
-
-Cut from the top. **Never cut:** alarm/HI/ingest tests, history view, playback banner, README/RESEARCH/AI notes.
+Cut from the top. **Never cut:** alarm/HI/ingest tests, history view, playback banner, README and research note.
 
 1. Playback ▶ auto-play animation (keep the scrubber)
 2. Chaos UI knobs (keep the API + the outage button)
@@ -333,7 +284,9 @@ Cut from the top. **Never cut:** alarm/HI/ingest tests, history view, playback b
 6. Incremental Duval (fall back to gated cumulative and note it in the README)
 7. Schematic detail (reduce it to tank + windings + fans)
 
-## 13. Stretch goals (only with buffer left, in order)
+---
+
+## 4. Stretch goals (only with buffer left, in order)
 
 1. Online residual bias calibration (RM "thermal model recalibration")
 2. `IngestAdapter` over MQTT (Mosquitto in docker-compose)
