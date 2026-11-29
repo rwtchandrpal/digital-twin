@@ -15,3 +15,7 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 .claude/settings.local.json
+
+# Compiled test JS must never come back (P8 e, DECISIONS 29 Nov)
+packages/*/test/**/*.js
+apps/*/test/**/*.js

@@ -521,11 +521,16 @@ export function createServer(opts: ServerOptions): TwinServer {
   };
 
   app.use('/api/v1', apiRouter(server));
+  // Anything else under /api (incl. /api and /api/) is an API miss: JSON 404, never the SPA.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'no such route' } });
+  });
   const dist =
     opts.webDist === undefined ? path.resolve(import.meta.dirname, '../../web/dist') : opts.webDist;
   if (dist !== null && existsSync(path.join(dist, 'index.html'))) {
     app.use(express.static(dist));
-    app.get(/^(?!\/api\/).*/, (_req, res) => {
+    // [revised 29 Nov, P8 k] ^(?!\/api(\/|$)): /api and /api/ no longer fall back to the SPA.
+    app.get(/^(?!\/api(\/|$)).*/, (_req, res) => {
       res.sendFile(path.join(dist, 'index.html'));
     });
   }

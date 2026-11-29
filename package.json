@@ -14,12 +14,13 @@
   "scripts": {
     "dev": "npm run dev -w apps/server",
     "dev:web": "npm run dev -w apps/web",
-    "build": "npm run build -w apps/web",
+    "build": "npm run build -w packages/domain && npm run build -w apps/web && npm run build -w apps/server",
     "test": "npm run test --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "npm run lint --workspaces",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:perf": "npm run test:perf -w apps/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

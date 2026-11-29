@@ -5,21 +5,13 @@
  *  - every frame satisfies the §6.1 shape and §6.2 bounds;
  *  - ×3600 → 60 edge frames + 1 DGA frame per wall tick; pause stops everything;
  *  - outage at ×60 → buffered flush; dupRate 1.0 → every frame delivered twice;
- *  - 30 sim-days at a 60 s step is timed and reported (P5 seed budget ≤ 200 ms in total).
+ *  - 30 sim-days at a 60 s step → 43,920 frames. The timed version is test/perf/plant-30d.test.ts
+ *    (`npm run test:perf`, DECISIONS 29 Nov P8 f).
  */
 import { describe, expect, it } from 'vitest';
 import type { DgaFrame, EdgeFrame, Frame } from '@twin/domain';
 import { Simulator } from '../../src/sim/simulator.js';
-import {
-  at,
-  config,
-  MON_T0_MS,
-  MS_PER_DAY,
-  MS_PER_HOUR,
-  MS_PER_MIN,
-  report,
-  sha256,
-} from '../support.js';
+import { at, config, MON_T0_MS, MS_PER_DAY, MS_PER_HOUR, MS_PER_MIN, sha256 } from '../support.js';
 
 const cfg = config();
 
@@ -325,25 +317,11 @@ describe('scenarios and controls through the simulator', () => {
   });
 });
 
-describe('performance', () => {
-  it('30 sim-days of plant + devices at a 60 s step (timed, reported)', () => {
-    // Warm-up run, then best of 3: other test files run in parallel workers, and best-of is the
-    // least contention-sensitive estimate. P5's whole seed (sim + core + DB) budget is seed.budgetMs.
-    const once = (): { ms: number; n: number } => {
-      let n = 0;
-      const sim = new Simulator({ cfg, seed: 42, t0Ms: MON_T0_MS, speed: 60, deliver: () => n++ });
-      const t = performance.now();
-      for (let i = 0; i < 30 * 1440; i++) sim.step(60);
-      return { ms: performance.now() - t, n };
-    };
-    const cold = once();
-    const warm = [once(), once(), once()].map((r) => r.ms);
-    const best = Math.min(...warm);
-    report(
-      `[perf] 30 sim-days plant + devices @ 60 s: cold ${cold.ms.toFixed(1)} ms, warm best ${best.toFixed(1)} ms ` +
-        `(runs ${warm.map((m) => m.toFixed(1)).join(' / ')}), ${cold.n} frames`,
-    );
-    expect(cold.n).toBe(30 * 1440 + 30 * 24);
-    expect(best).toBeLessThan(cfg.seed.budgetMs);
+describe('30 sim-days at a 60 s step', () => {
+  it('delivers 30·1440 edge + 30·24 DGA frames (functional half of the perf test, untimed)', () => {
+    let n = 0;
+    const sim = new Simulator({ cfg, seed: 42, t0Ms: MON_T0_MS, speed: 60, deliver: () => n++ });
+    for (let i = 0; i < 30 * 1440; i++) sim.step(60);
+    expect(n).toBe(30 * 1440 + 30 * 24);
   });
 });

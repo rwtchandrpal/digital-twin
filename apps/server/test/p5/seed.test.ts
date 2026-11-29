@@ -165,6 +165,16 @@ describe.each([
   },
 );
 
+describe('seed budget note (functional half of test/perf/seed-perf, DECISIONS 29 Nov P8 f)', () => {
+  it('a reason is logged exactly when seed_ms is over seed.budgetMs, and it names the budget', () => {
+    expect(srv.seed.budgetNote !== null).toBe(srv.seed.seedMs > cfg.seed.budgetMs);
+    if (srv.seed.budgetNote !== null) {
+      expect(srv.seed.budgetNote).toMatch(/budget/i);
+      expect(srv.seed.budgetNote).toContain(`${cfg.seed.budgetMs} ms`);
+    }
+  });
+});
+
 describe('seed row counts (§3.2 [revised 28 Nov])', () => {
   it('frames, watermark, raw rows, DGA, rollups, HI snapshots', () => {
     expect(srv.seed.edgeFrames).toBe(46_740);

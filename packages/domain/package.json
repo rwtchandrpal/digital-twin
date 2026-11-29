@@ -5,9 +5,13 @@
   "type": "module",
   "description": "Pure, deterministic domain logic for the TX-01 twin (no I/O)",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "@twin/source": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
