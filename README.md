@@ -338,19 +338,19 @@ Headline tests:
 - **seen in the demo**: visible in the recorded video
 - **hand-checked**: done by me
 
-| Check                                                        | Status                       |
-| ------------------------------------------------------------ | ---------------------------- |
-| Ack flow: API, SSE and `/events`                             | scripted                     |
-| Ack flow: table row and badge                                | open (segment 2 of the demo) |
-| Chaos 2 min: no duplicate points, no extra alarms            | scripted                     |
-| Playback counter while a live alarm arrives                  | scripted                     |
-| Day −21 playback values (`/playback/state`)                  | scripted                     |
-| Day −21 playback display                                     | open (demo segment 6)        |
-| Colour by exception on a healthy screen; digit jitter at ×60 | open (demo segment 1)        |
-| Cooling-degradation colouring, Duval T1 → T2 → T3 in the UI  | open (demo segments 2 and 3) |
-| Kill server → RECONNECTING → `resync` without reload         | open                         |
-| Badge text contrast ≥ 4.5:1                                  | open                         |
-| Keyboard-only run-through                                    | open                         |
+| Check                                                        | Status                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ack flow: API, SSE and `/events`                             | scripted                                                                                                                                                                                                 |
+| Ack flow: table row and badge                                | open (segment 2 of the demo)                                                                                                                                                                             |
+| Chaos 2 min: no duplicate points, no extra alarms            | scripted                                                                                                                                                                                                 |
+| Playback counter while a live alarm arrives                  | scripted                                                                                                                                                                                                 |
+| Day −21 playback values (`/playback/state`)                  | scripted                                                                                                                                                                                                 |
+| Day −21 playback display                                     | open (demo segment 6)                                                                                                                                                                                    |
+| Colour by exception on a healthy screen; digit jitter at ×60 | open (demo segment 1)                                                                                                                                                                                    |
+| Cooling-degradation colouring, Duval T1 → T2 → T3 in the UI  | open (demo segments 2 and 3)                                                                                                                                                                             |
+| Kill server → RECONNECTING → `resync` without reload         | AI-checked in the browser (29 Nov, built SPA on a spare port): RECONNECTING with the SIM clock frozen; after the restart, LIVE again 3.7 s after the restart command, on the new t0, with no page reload |
+| Badge text contrast ≥ 4.5:1                                  | AI-checked in the browser (29 Nov): rendered severity/state badges 5.17–17.85:1 (critical/alarm 5.91, sensor 6.92, Ack button 5.17); token pairs ok 4.79, warn 4.84                                      |
+| Keyboard-only run-through                                    | open                                                                                                                                                                                                     |
 
 ## Limitations
 
