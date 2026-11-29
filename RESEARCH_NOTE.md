@@ -3,15 +3,17 @@
 ## What I studied
 
 **Twin vs shadow.**
+
 - The Digital Twin Consortium defines a twin as a virtual representation synchronised with a real thing "at a specified frequency and fidelity".
 - The integration-level literature separates three levels:
-  - a *model*: manual data in both directions
-  - a *shadow*: automatic asset → model
-  - a *twin*: automatic in both directions
+  - a _model_: manual data in both directions
+  - a _shadow_: automatic asset → model
+  - a _twin_: automatic in both directions
 - I have no real asset, so the honest claim is **a digital shadow of one transformer with model-based inference and a simulated return path**. The return path acts only on a simulator.
 - CIGRE TB 995 (digital twins for power transformers) frames the same ladder for transformers and points to hybrid physics + data models once fleet data exist.
 
 **Thermal model and ageing (IEC 60076-7).**
+
 - The loading guide's differential model gives top-oil and hot-spot temperatures from load and ambient, with oil and winding time constants.
 - I took:
   - the top-oil equation as restated in arXiv 2501.16831
@@ -21,6 +23,7 @@
 - Loss of life is the integral of V.
 
 **DGA detection and Duval diagnosis.**
+
 - IEEE C57.104-2019 changed DGA from fixed "conditions" to **status levels driven by gas levels and rates of change**.
 - The Transformer Technology summary describes that structure, but the tables themselves are paywalled.
 - For level bands I used the published bands in arXiv 2504.15310 [V] as proxies.
@@ -28,23 +31,28 @@
 - IEC 60599 says to interpret gas ratios only when DGA is abnormal.
 
 **PD trend alarming.**
+
 - Online PD sensors can't be calibrated to absolute pC in the field, so utilities alarm on a **learned baseline and its trend**, not on a fixed level.
 - RM's own example ("PD > 100 pC") matches a 5× ratio on a 20 pC baseline.
 
 **Health index (CIGRE TB 858, TB 761).**
+
 - TB 858 defines an asset health index built from condition factors, and a "restricted" state when inputs are missing or stale.
 - TB 761 (via Doble's summary) warns that weighting "can hide critical failure modes".
 - The weighted-sum form follows the method reviewed in arXiv 2504.15310 (Jahromi-style).
 
 **Alarm management (ISA-18.2) and HMI (ISA-101).**
+
 - ISA-18.2 gives the alarm state machine (unacknowledged / acknowledged / return-to-normal), on/off delays, deadbands and rate targets. Emerson's benchmarks: about 0 alarms in normal operation.
 - High-performance HMI practice (ISA-101, "going gray") keeps normal states neutral, so an abnormal state is found in seconds.
 
 **RM EYE.**
+
 - Rugged Monitoring's Digital Twin, Asset Health Index & Condition Codes and Transformer Monitoring pages show the product framing: a thermal model with recalibration, explained health findings with condition codes, and fibre-optic hot-spot measurement.
 - I used them as inspiration, not as a template.
 
 **Late and out-of-order data.**
+
 - Event-time stream processing (Aion, arXiv 2003.03604) shows why lateness must be handled by event time with explicit watermarks.
 - Kafka/Flink practice (arXiv 2410.15533, on real-time event joining) pairs at-least-once delivery with keyed, idempotent writes.
 
@@ -95,5 +103,5 @@
   - the stability bound dt ≤ τw/2
 - **IEC 60599** typical values (for the Duval gate) are paywalled. The gate uses the proxy bands. Duval zone boundaries are [C]; the percentages and plot geometry are [V].
 - **Health-index weights and bands** are illustrative [D] / [C], not utility-calibrated.
-- **The tutorial video** *Digital Twins for Substation Transformers* (YouTube d4Q43FfekRA) could not be fetched during research. I used its concepts as I had summarised them, for example the DP 1000 → 200 framing behind the illustrative DP readout.
+- **The tutorial video** _Digital Twins for Substation Transformers_ (YouTube d4Q43FfekRA) could not be fetched during research. I used its concepts as I had summarised them, for example the DP 1000 → 200 framing behind the illustrative DP readout.
 - **Some source pages could not be re-checked by script** (they refuse automated requests): the four RM pages, SP Energy Networks, Control.com, the ISA blog and the Digital Twin Consortium.
