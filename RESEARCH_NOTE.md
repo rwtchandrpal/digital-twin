@@ -62,7 +62,7 @@
 2. **Physics over ML.** An ML model trained on data I generated myself would only learn my simulator. The IEC model can be checked by hand: every expected value in the tests was recomputed by an independent script. ML belongs later, as a hybrid on real fleet data (TB 995).
 3. **The plant and the twin differ on purpose.**
    - The simulated plant uses slightly different thermal parameters (τo +10 %), so the measured-vs-model **residual** is a real signal. A cooling fault that no sensor reports (fans still read ON) shows up only there.
-   - The fault acts on the **oil side only**. My first draft also scaled the winding gradient, which gave an unphysical +24 K jump in 15 min (see the AI note).
+   - The fault acts on the **oil side only**. The AI's first draft also scaled the winding gradient. I re-simulated it and rejected the result: an unphysical +24 K jump in 15 min (see the AI note).
 4. **Gated and incremental Duval.**
    - The healthy background gas (CH₄ 20, C₂H₄ 10, C₂H₂ 0.3 ppm) classifies as **T2**. Running Duval on healthy gas would diagnose a fault that isn't there.
    - So the triangle opens only after detection (status ≥ 2 or a rate exceedance, sum ≥ 10 ppm). It then classifies the **increase since onset**, so a 15-year background doesn't mask an early T1.
