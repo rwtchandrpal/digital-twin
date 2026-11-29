@@ -18,7 +18,13 @@ import { describe, expect, it } from 'vitest';
 import { duvalXY, DUVAL_ZONES } from '@twin/domain';
 import { arcPath, bandTicks, bandToken, gaugePoint } from '../src/gauge.js';
 import { hourlyMeans, rollingHourMean } from '../src/pd.js';
-import { chartSeries, needsRefetch, RANGES } from '../src/chartWindow.js';
+import {
+  chartSeries,
+  needsRefetch,
+  RANGES,
+  rangeDisabled,
+  sliceWithAnchor,
+} from '../src/chartWindow.js';
 import { duvalTrajectory, triangleToSvg, zonePolygonSvg } from '../src/duvalView.js';
 import type { DgaJson } from '../src/types.js';
 import { config } from './support.js';
@@ -122,6 +128,35 @@ describe('live chart window', () => {
   it('trims to (now − R, now]', () => {
     const later = now + 45 * MIN;
     expect(chartSeries('1h', hist, ring, later).map((p) => p.t)).toEqual([now - 10 * MIN, now]);
+  });
+  it('anchor: keeps the latest point at or before now − R (×600: no 10-min left gap)', () => {
+    const later = now + 45 * MIN; // window (now − 15 min, now + 45 min]
+    expect(chartSeries('1h', hist, ring, later, { anchor: true }).map((p) => p.t)).toEqual([
+      now - 20 * MIN,
+      now - 10 * MIN,
+      now,
+    ]);
+  });
+  it('anchor: ×3600 (1 tick per hour) still gives a drawable segment', () => {
+    const ticks = [0, 1, 2, 3].map((h) => ({ ...(ring[2] as (typeof ring)[number]), t: h * HOUR }));
+    expect(sliceWithAnchor(ticks, 2 * HOUR, 3 * HOUR).map((p) => p.t)).toEqual([
+      2 * HOUR,
+      3 * HOUR,
+    ]);
+    expect(sliceWithAnchor(ticks, 2.5 * HOUR, 3.5 * HOUR).map((p) => p.t)).toEqual([
+      2 * HOUR,
+      3 * HOUR,
+    ]);
+    expect(sliceWithAnchor(ticks, -HOUR, 0).map((p) => p.t)).toEqual([0]);
+    expect(sliceWithAnchor([], 0, HOUR)).toEqual([]);
+  });
+  it('1 h tab disabled only while running at ≥ ×3600 in live', () => {
+    expect(rangeDisabled('1h', { speed: 3600, paused: false }, false)).toBe(true);
+    expect(rangeDisabled('1h', { speed: 3600, paused: true }, false)).toBe(false);
+    expect(rangeDisabled('1h', { speed: 600, paused: false }, false)).toBe(false);
+    expect(rangeDisabled('1h', { speed: 3600, paused: false }, true)).toBe(false);
+    expect(rangeDisabled('24h', { speed: 3600, paused: false }, false)).toBe(false);
+    expect(rangeDisabled('1h', null, false)).toBe(false);
   });
   it('7 d / 30 d: history only', () => {
     expect(chartSeries('7d', hist, ring, now)).toEqual(hist);

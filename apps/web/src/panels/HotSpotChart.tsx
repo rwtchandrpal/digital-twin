@@ -18,6 +18,7 @@ import {
   needsRefetch,
   playbackWindow,
   RANGES,
+  rangeDisabled,
   trimWindow,
   windowBeforeHorizon,
   type FetchMark,
@@ -89,6 +90,13 @@ export function HotSpotChart() {
   const tz = timeZoneOf(asset);
   const nowSim = live?.simTs ?? null;
   const haveLive = nowSim !== null;
+  const clockLive = live === null ? null : { speed: live.speed, paused: live.paused };
+  const oneHourOff = rangeDisabled('1h', clockLive, playback);
+
+  // ×3600 running: 1 h is one tick wide, so switch to 24 h (pausing re-enables the 1 h tab).
+  useEffect(() => {
+    if (oneHourOff && range === '1h') setRange('24h');
+  }, [oneHourOff, range]);
 
   const fetchHistory = (now: number, r: RangeId) => {
     const ms = (RANGES.find((x) => x.id === r) ?? RANGES[0])?.ms ?? 0;
@@ -163,7 +171,7 @@ export function HotSpotChart() {
       fetchedFlags = pbHist.flags;
     } else {
       if (history === null || nowSim === null) return null;
-      pts = chartSeries(range, history.pts, ring, nowSim);
+      pts = chartSeries(range, history.pts, ring, nowSim, { anchor: true });
       endMs = nowSim;
       bucketMs = history.bucketMs;
       fetchedFlags = flags;
@@ -389,7 +397,7 @@ export function HotSpotChart() {
           splitLine: { show: false },
         },
       ],
-      series,
+      series: series.map((x) => ({ ...x, clip: true })),
     };
   }, [
     asset,
@@ -424,18 +432,26 @@ export function HotSpotChart() {
       <PanelTitle
         right={
           <div className="seg tabs" role="tablist" aria-label="Chart range">
-            {RANGES.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                role="tab"
-                aria-selected={range === r.id}
-                aria-pressed={range === r.id}
-                onClick={() => setRange(r.id)}
-              >
-                {r.label}
-              </button>
-            ))}
+            {RANGES.map((r) => {
+              const off = rangeDisabled(r.id, clockLive, playback);
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={range === r.id}
+                  aria-pressed={range === r.id}
+                  aria-disabled={off}
+                  title={
+                    off ? '1 h spans 1 tick at ×3600 — pause or lower speed to inspect' : undefined
+                  }
+                  style={off ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                  onClick={() => !off && setRange(r.id)}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
           </div>
         }
       >

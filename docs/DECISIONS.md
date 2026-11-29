@@ -669,3 +669,13 @@ A **user decision**, made before the demo recording. Frontend and this file only
   - **Rejected:** separating them by status hues (ISA-101: no green, amber or red on trends).
   - **Note:** `#0284C7` is a blue, like `--action` `#2563EB`, but it is used only on a canvas trend line, never on a control.
 - (§9.2, §9.5, HMI Pass 3)
+
+## 29 Nov 2026: Hot-spot live window edge fix (user decision, before the demo recording)
+
+A **user decision**. Frontend only (`apps/web/src/chartWindow.ts`, `HotSpotChart.tsx`); no server, SSE or domain change.
+
+- **Leading anchor (revises 28 Nov P6 "Live chart window").** In the live view the 1 h / 24 h series is the points in `(now − R, now]` **plus the latest point with `t ≤ now − R`**. The x axis stays clamped to `[now − R, now]` and the line series are clipped, so the curve enters from the left edge.
+  - **Why:** with 1 SSE tick per wall-second, ×600 is 10 sim-min per tick. Dropping the point before the window left a 10-min gap at the left edge. At ×3600 a 1 h window held 0–1 points, so it drew no line at all.
+  - **Rejected:** interpolating a synthetic point at `now − R` (it would show a value that was never measured).
+- **1 h tab at ×3600.** While live, running and at speed ≥ 3600, the 1 h tab is disabled (50 % opacity, `not-allowed`, title "1 h spans 1 tick at ×3600 — pause or lower speed to inspect"), and an active 1 h range switches to 24 h. Pausing or lowering the speed re-enables it, and selecting it refetches the hour from `/telemetry`. Playback is unaffected.
+- Tests: `apps/web/test/logic.test.ts` (`sliceWithAnchor`, `chartSeries` with `anchor`, `rangeDisabled`).
