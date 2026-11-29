@@ -3,6 +3,7 @@
  * P8 deploy checks against a running twin (local container or Render). Node 22, no deps.
  *
  *   node tools/p8/twin-check.mjs smoke     <base>                  routes, 404s, SSE headers + events
+ *   node tools/p8/twin-check.mjs clean     <base>                  fresh state: no scenarios, ×60, HI Good+, no unexpected alarms
  *   node tools/p8/twin-check.mjs stream    <base> [minutes=10]     hold /stream open, count hb/ticks/drops
  *   node tools/p8/twin-check.mjs overruns  <base> [speed] [sec]    tickOverruns delta at a speed
  *   node tools/p8/twin-check.mjs arcing    <base>                  ARCING at ×3600 → DGA.C2H2 ≤ 5 s, then clean up
@@ -15,7 +16,7 @@
 const [cmd, rawBase, a1, a2] = process.argv.slice(2);
 if (!cmd || !rawBase) {
   console.error(
-    'usage: twin-check.mjs <smoke|stream|overruns|arcing|coldstart|sseidle|wait> <baseUrl> [args]',
+    'usage: twin-check.mjs <smoke|clean|stream|overruns|arcing|coldstart|sseidle|wait> <baseUrl> [args]',
   );
   process.exit(2);
 }
@@ -288,8 +289,36 @@ async function sseIdle(idleMin = 17) {
   );
 }
 
+/**
+ * Clean-state check for a fresh (or just-reset) instance: no active scenarios, speed ×60, HI
+ * Very Good or Good and not restricted, and no unexpected open alarm. "Expected" = info
+ * severity only: normal operation raises info alerts (LOAD.OVER / THERM.HS info on ~1 in 4
+ * seeds over 3 days, P4 sweep); anything warning or above, sensor or comms is unexpected.
+ */
+async function clean() {
+  const h = (await getJson('/healthz')).body;
+  const { body: s } = await getJson('/state');
+  console.log(`info  uptimeS ${h.uptimeS}, simTs ${s.simTs}, seedMs ${h.seedMs}`);
+  ok(
+    Array.isArray(s.scenarios) && s.scenarios.length === 0,
+    `no active scenarios (${JSON.stringify(s.scenarios)})`,
+  );
+  ok(s.speed === 60 && s.paused === false, `speed ×${s.speed}, paused ${s.paused}`);
+  ok(['Very Good', 'Good'].includes(s.hi?.band), `HI band ${s.hi?.band} (HI ${s.hi?.hi})`);
+  ok(s.hi?.restricted === false, `HI not restricted (restricted ${s.hi?.restricted})`);
+  const open = (s.activeAlarms ?? []).filter((a) => a.state !== 'NORMAL');
+  for (const a of open)
+    console.log(`info  open alarm ${a.ruleId} ${a.severity} ${a.state} raised ${a.raisedAt}`);
+  const unexpected = open.filter((a) => a.severity !== 'info');
+  ok(
+    unexpected.length === 0,
+    `no unexpected open alarms (${unexpected.map((a) => `${a.ruleId}/${a.severity}`).join(', ') || 'none'}; info allowed: ${open.length - unexpected.length})`,
+  );
+}
+
 const cmds = {
   smoke,
+  clean,
   sseidle: () => sseIdle(Number(a1 ?? 17)),
   stream: () => stream(Number(a1 ?? 10)),
   overruns: () => overruns(a1 ?? 60, a2 ?? 120),

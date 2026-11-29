@@ -737,7 +737,7 @@ The MVP implements the single-partition case of exactly this design.
 
 | Failure | Detection | Behaviour | Recovery |
 |---|---|---|---|
-| Render spins down or restarts | Cold start ~60 s | Deterministic re-seed. Acks, user scenarios and actions lost | README note + demo video |
+| Render spins down or restarts | [revised 29 Nov] Cold start **43.8 s** measured on Render free (first request after 16 min idle → `/healthz` 200; Render shows its loading page meanwhile). Boot seed on Render: `seedMs` 15,506–18,482 (three boots). An open SSE stream does not keep the service awake (Render cut it at 15 min idle). Docker `--cpus=0.1 --memory=512m` emulation is pessimistic: 98–119 s to `/healthz` 200, `seed_ms` 80–99 s. The port opens only after the seed | Deterministic re-seed. Acks, user scenarios and actions lost | README note + demo video |
 | SSE connection drops | `EventSource` `onerror` | UI shows **"Reconnecting…"** (slate) and freezes the live timestamp, so values are never shown as live when they aren't | Auto-reconnect with `Last-Event-ID` → replay or `resync` |
 | Browser tab hidden (timers throttled) | `visibilitychange` | — | On visible: `GET /state` + refetch the visible range |
 | Tick overrun (> 1 s of work) | Loop timer | Skip catch-up beyond 1 tick. Sim clock doesn't jump. `tick_overruns++` | Logged in `/healthz` |
@@ -903,11 +903,11 @@ Grid: 12 columns, 16 px gutters, 24 px page padding. Band 1 = 3/5/4 columns, Ban
 
 ## 10. Deployment and operations
 
-- **One Docker image**, multi-stage: build `packages/domain`, `apps/web` (Vite → `dist`), then `apps/server`. The runtime image is `node:22-slim` with production deps only. `better-sqlite3` builds its native module in the build stage.
+- **One Docker image**, multi-stage: build `packages/domain`, `apps/web` (Vite → `dist`), then `apps/server`. The runtime image is `node:22-slim` with production deps only. [revised 29 Nov, P8] `better-sqlite3` is **not** compiled: it ships N-API prebuilds (incl. linux-x64), so installs use `npm ci --ignore-scripts` (plain `npm ci` ignores its `"gypfile": false` and runs `node-gyp`), followed by a smoke step that opens an in-memory DB. The server runs as compiled JS (`tsc` → `dist`); `@twin/domain` exports `dist` by default and `src` under the `@twin/source` condition (tests, Vite, dev runner).
 - **Render free web service** (`render.yaml`): `healthCheckPath: /api/v1/healthz`. Binds `0.0.0.0:$PORT`. Express serves `/api/*` and the static SPA, with fallback to `index.html`. **Same origin: no CORS, no cross-origin SSE.**
 - **SSE on Render:** disable compression on `/stream`. Set `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and flush headers immediately. 15 s heartbeat to keep proxies from idling the connection.
-- **Env:** `PORT`, `DB_PATH` (default `./data/twin.db`, deleted at boot), `SEED` (default 42), `DEFAULT_SPEED` (60), `LOG_LEVEL`.
-- **CI (GitHub Actions):** `npm ci → lint → typecheck → vitest → build`. Render deploys from `main`.
+- **Env:** `PORT`, `DB_PATH` (default `./data/twin.db`, deleted at boot; [revised 29 Nov] its directory is created if missing, and the image sets `/app/data/twin.db`), `SEED` (default 42), `DEFAULT_SPEED` (60), `LOG_LEVEL`. [revised 29 Nov] `SEED` and `DEFAULT_SPEED` override `sim.clock.seed` / `sim.clock.defaultSpeed`, zod-validated (decimal uint32; one of `sim.clock.speeds`) and logged; a bad value fails boot.
+- **CI (GitHub Actions):** `npm ci → lint → typecheck → vitest → build`. Render deploys from `main`. [revised 29 Nov, P8] Plus a Docker job: `docker build`, boot, route/SSE smoke, graceful stop. Wall-time perf tests run only locally (`npm run test:perf`).
 - **Observability:** pino JSON logs. `/healthz` exposes `seedMs`, `tickOverruns`, `persistOk`, ingest counters.
 
 ---

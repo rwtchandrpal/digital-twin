@@ -245,15 +245,15 @@ If a slot overruns by more than 30 min, apply the **cut order** (§12) immediate
 ## P8 — Docker, deploy, CI (0.5 h)
 
 **Checklist**
-- [ ] Multi-stage `Dockerfile` (§10), `.dockerignore`, `render.yaml` with the health check path
-- [ ] GitHub Actions: `npm ci`, lint, typecheck, test, build
-- [ ] Deploy to Render free. Set env vars. Confirm the SSE route isn't compressed
+- [x] Multi-stage `Dockerfile` (§10), `.dockerignore`, `render.yaml` with the health check path. _29 Nov: three stages on `node:22-slim` (`npm ci --ignore-scripts` + in-memory better-sqlite3 smoke, compiled JS, server-only prod deps), non-root `node`, `DB_PATH=/app/data/twin.db`; image 392 MB (329 MB base); `render.yaml` free / singapore / `/api/v1/healthz`; `docker-compose.yml` boots to `/healthz` 200 in 2.7 s_
+- [x] GitHub Actions: `npm ci`, lint, typecheck, test, build. _29 Nov: `.github/workflows/ci.yml` plus a Docker job (build, boot, route/SSE smoke, graceful stop); perf tests moved to `npm run test:perf` (seed best 870.8 ms Windows / 1,123.4 ms Linux, plant 30 d 57.8 / 69.7 ms) [revised 29 Nov, P8 f]_
+- [x] Deploy to Render free. Set env vars. Confirm the SSE route isn't compressed. _29 Nov: <https://tx-01-twin.onrender.com/> from the Blueprint; `seedMs` 17,610; `twin-check smoke` all PASS, no `Content-Encoding` on `/stream` (Cloudflare strips `X-Accel-Buffering`, ticks still 1 Hz)_
 
 **Verification criteria**
-- [ ] `docker build && docker run -p 3000:3000` works locally: UI, stream and API on one origin
-- [ ] The public URL loads after a cold start (wait out the 15-min sleep, then time the wake-up and note it in the README)
-- [ ] The stream stays connected 10+ min on the deployed URL (heartbeats visible in the devtools EventStream tab)
-- [ ] CI badge green on `main`
+- [x] `docker build && docker run -p 3000:3000` works locally: UI, stream and API on one origin. _29 Nov `tools/p8/container-check.sh`: `/healthz` 200 in 4.0 s, `/state` JSON, `/` and a deep link → SPA, `/api/v1/xyz`, `/api`, `/api/` → JSON 404, `/stream` no `Content-Encoding`, snapshot + 32 ticks in 32 s + 2 heartbeats, `docker stop` exit 0 in 1.4 s. At `--cpus=0.1 --memory=512m`: `/healthz` 200 in 98.6–119.4 s, ×60 2 min +1 overrun, ×3600 0, peak RSS ≈ 145 MB_
+- [x] The public URL loads after a cold start (wait out the 15-min sleep, then time the wake-up and note it in the README). _29 Nov `twin-check coldstart 16`: no requests for 16 min, then first request → `/healthz` 200 in 43.8 s (`uptimeS` 25, `seedMs` 18,482: a fresh boot); README says about 45 s. `sseidle`: an open stream alone does not keep it awake (cut at 15 min). Strict ARCING on a fresh boot: `DGA.C2H2` 1.0 s after injection, IEEE C57.104-2019 [revised 29 Nov]_
+- [x] The stream stays connected 10+ min on the deployed URL (heartbeats visible in the devtools EventStream tab). _29 Nov `twin-check stream` 10 min: 600.1 s, no drop, 600 ticks, 40 heartbeats 14.9–15.1 s apart (scripted, not the devtools tab)_
+- [x] CI badge green on `main`. _29 Nov: run 46231512452, both jobs success (~70 s); badge in the README_
 
 **Risk notes:**
 - `better-sqlite3` native build: use `node:22-slim` and install `python3 make g++` in the build stage only if prebuilt binaries fail.
